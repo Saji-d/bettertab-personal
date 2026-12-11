@@ -22,11 +22,11 @@
 <p align="center">
   1. Unzip the download and keep the <code>BetterTab</code> folder somewhere it can stay<br>
   2. Open <code>chrome://extensions</code> and turn on <b>Developer mode</b> (top right)<br>
-  3. Click <b>Load unpacked</b> and choose the <code>BetterTab</code> folder<br>
+  3. Click <b>Load unpacked</b> and choose the <code>BetterTab</code> folder that has <code>manifest.json</code> directly inside it<br>
   4. Open a new tab and choose <b>Keep it</b> if Chrome asks
 </p>
 
-<p align="center"><sub>Full steps, other browsers and updating: <a href="#install-in-chrome">Install in Chrome</a></sub></p>
+<p align="center"><sub>Full steps, other browsers and updating: <a href="#install-in-chrome">Install in Chrome</a> · "Manifest file is missing"? See <a href="#troubleshooting">Troubleshooting</a></sub></p>
 
 ---
 
@@ -90,12 +90,25 @@ BetterTab isn't on the Chrome Web Store yet, so you load it yourself. It takes a
 2. **Unzip it** somewhere it can stay, for example your Documents folder. You get a folder called `BetterTab`. Chrome loads the extension from this folder, so don't delete or move it afterwards.
 3. **Open the extensions page.** Type `chrome://extensions` in the address bar and press Enter.
 4. **Turn on Developer mode** with the switch in the top-right corner.
-5. **Click "Load unpacked"** (top left) and choose the unzipped folder: the one that contains `manifest.json`.
+5. **Click "Load unpacked"** (top left) and choose the folder that has **`manifest.json` directly inside it** (next to the `assets`, `js` and `vendor` folders).
+   - Unzipping can make a folder inside a folder, like `BetterTab\BetterTab`. Open them until you see `manifest.json`, and choose **that** folder.
+   - Don't choose a folder *inside* it, like `js` or `assets`. Don't choose the outer folder either if `manifest.json` isn't directly in it.
 6. **Open a new tab.** If Chrome asks whether to keep the changed new tab page, choose **Keep it**.
 
 That's it. The BetterTab icon now appears in your extensions list.
 
 > **Works in other Chromium browsers too.** Edge (`edge://extensions`), Brave (`brave://extensions`), Arc, Opera and Vivaldi all support "Load unpacked" in the same way.
+
+### Troubleshooting
+
+**"Manifest file is missing or unreadable"** means the folder you chose doesn't have `manifest.json` directly inside it. Look at the path in the error:
+
+- It ends in `\js`, `\assets` or `\vendor` (or `/js`…): you went one folder too deep. Choose the folder **above** it.
+- It ends in `BetterTab` but that folder only contains another `BetterTab` folder: choose the **inner** `BetterTab`.
+
+Then click **Load unpacked** again and pick the folder where you can see `manifest.json`. The download location doesn't matter (Downloads, Documents, a download manager's folder), as long as you don't move or delete the folder afterwards.
+
+**BetterTab disappeared, or shows an error after a while:** the folder was moved, renamed or deleted (some download managers clean up their folders). Unzip BetterTab somewhere it can stay, such as Documents, and load it again.
 
 ### Updating
 
