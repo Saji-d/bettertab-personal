@@ -2782,6 +2782,18 @@ body.clock-fade-off:not(.clock-mini) .clock { -webkit-mask-image: none; mask-ima
 .gm-logo { display: grid; place-items: center; width: 30px; height: 30px; flex: none; }
 .gm-logo svg { width: 30px; height: 30px; display: block; }
 .gm-title { flex: 1; font: 500 22px Inter, system-ui, sans-serif; letter-spacing: -.02em; }
+/* Refresh: hidden until you hover the widget (or tab to it), and quiet even then */
+.gm-refresh {
+  width: 26px; height: 26px; flex: none; margin-right: -4px; padding: 0; border: 0; border-radius: 50%;
+  display: grid; place-items: center; background: none; color: inherit; cursor: pointer;
+  opacity: 0; transition: opacity .18s ease, background .15s ease;
+}
+.widget:hover .gm-refresh, .gm-refresh:focus-visible { opacity: .4; }
+.gm-refresh:hover, .gm-refresh:focus-visible { opacity: .75 !important; background: rgba(127,127,127,.14); outline: none; }
+.gm-refresh.spin { opacity: .6; }
+.gm-refresh.spin svg { animation: gm-spin .8s linear infinite; }
+@keyframes gm-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .gm-refresh.spin svg { animation: none; } }
 .gm-list { list-style: none; margin: 0; padding: 0 6px 6px; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
 .gm-list::-webkit-scrollbar { width: 0; height: 0; display: none; }
 .gm-list[hidden] { display: none; }

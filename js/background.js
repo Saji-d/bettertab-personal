@@ -33,7 +33,7 @@ async function readGmailSlot(u) {
     const email = ((xml.match(/<title>([^<]*)<\/title>/) || [])[1]?.match(EMAIL) || xml.match(EMAIL) || [])[0];
     return email ? { index: u, email } : null;
   } catch {
-    return null; // offline, or took too long
+    return { error: true }; // offline, or took too long: not the same as "nobody signed in here"
   } finally {
     clearTimeout(t);
   }
