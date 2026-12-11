@@ -9,6 +9,21 @@ import { note } from './quiet-errors.js';
 
 export const REPO = 'rahul-codes-insta/better-tab';
 const API = `https://api.github.com/repos/${REPO}/releases/latest`;
+const PAGES = `https://github.com/${REPO}/releases`;
+// Update now installs only a zip from this repository's own releases, never another address.
+export const isReleaseZip = (u) => typeof u === 'string' && u.startsWith(`${PAGES}/download/`) && /\.zip$/i.test(u);
+const isReleasePage = (u) => typeof u === 'string' && (u === PAGES || u.startsWith(`${PAGES}/`));
+const VERSION = /^\d+(\.\d+){0,3}$/;
+/** A release record we're willing to show and install from, or null. */
+function clean(rel) {
+  if (!rel || typeof rel !== 'object' || !VERSION.test(String(rel.version || ''))) return null;
+  return {
+    version: String(rel.version),
+    title: String(rel.title || `BetterTab ${rel.version}`).slice(0, 80),
+    notes: isReleasePage(rel.notes) ? rel.notes : PAGES,
+    download: isReleaseZip(rel.download) ? rel.download : (isReleasePage(rel.download) ? rel.download : PAGES),
+  };
+}
 const KEY = 'upd:last';            // { at, latest } — the last check, so it runs once a day
 const DISMISSED = 'upd:dismissed'; // the version whose notice you closed
 const DAY = 24 * 60 * 60 * 1000;
@@ -38,7 +53,7 @@ async function latestRelease() {
     if (!r.ok) throw new Error('GitHub releases ' + r.status);
     const j = await r.json();
     const zip = (j.assets || []).find((a) => /\.zip$/i.test(a.name))?.browser_download_url;
-    return { version: String(j.tag_name || '').replace(/^v/i, ''), title: j.name || j.tag_name, notes: j.html_url, download: zip || j.html_url, at: Date.now() };
+    return clean({ version: String(j.tag_name || '').replace(/^v/i, ''), title: j.name || j.tag_name, notes: j.html_url, download: zip || j.html_url });
   } finally {
     clearTimeout(t);
   }
@@ -50,8 +65,12 @@ async function latestRelease() {
  */
 export async function checkForUpdate({ force = false, ignoreDismissed = false } = {}) {
   const got = await store.get([KEY, DISMISSED]);
-  let latest = got[KEY]?.latest || null;
-  if (force || !got[KEY] || Date.now() - got[KEY].at > DAY) {
+  // The saved record is only trusted if it looks right and was saved in the last day (a date in
+  // the future, or anything odd, means it didn't come from here: ask GitHub again).
+  const at = Number(got[KEY]?.at) || 0;
+  let latest = clean(got[KEY]?.latest);
+  const stale = !latest || at > Date.now() + 60000 || Date.now() - at > DAY;
+  if (force || stale) {
     try {
       latest = await latestRelease();
       await store.set({ [KEY]: { at: Date.now(), latest } });
@@ -68,3 +87,10 @@ export async function checkForUpdate({ force = false, ignoreDismissed = false } 
 }
 
 export const dismissUpdate = (version) => store.set({ [DISMISSED]: version });
+
+/** The latest release straight from GitHub, ignoring anything saved (Update now uses this). */
+export async function freshRelease() {
+  const rel = await latestRelease();
+  await store.set({ [KEY]: { at: Date.now(), latest: rel } });
+  return rel;
+}

@@ -1784,17 +1784,48 @@ async function resetEverything() {
   await removeEngine().catch(() => {});
   location.reload();
 }
-async function importBackup(file) {
-  try {
-    const data = JSON.parse(await file.text());
-    if (!data.state?.profiles) throw new Error();
-    // keep only real saved data: the main state and prefixed keys like icon:, watch:, wx:
-    for (const k of Object.keys(data)) if (k !== 'state' && !k.includes(':')) delete data[k];
-    await store.set(data);
-    location.reload();
-  } catch {
-    uiAlert({ title: 'Can’t import this file', message: 'That file isn’t a backup from this new tab page. Choose a file made with Export.' });
+/**
+ * What a backup may restore, checked before anything is saved. Only three things come in: the
+ * main state (apps, modes, widgets, settings), notes, and app icons. Everything else in the file
+ * (update records, sign-ins, caches) is ignored: those belong to this computer only, and a file
+ * from someone else must never be able to set them (e.g. where Update now downloads from).
+ * Throws when the file isn't a usable backup, so a broken file can't leave the new tab blank.
+ */
+function checkBackup(data) {
+  const obj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+  if (!obj(data) || !obj(data.state)) throw new Error('not a backup');
+  const st = data.state;
+  if (!Array.isArray(st.profiles) || !st.profiles.length || st.profiles.length > 20) throw new Error('no modes');
+  for (const p of st.profiles) {
+    if (!obj(p) || typeof p.id !== 'string' || !p.id || p.id.length > 60) throw new Error('bad mode');
+    if (p.apps != null && !Array.isArray(p.apps)) throw new Error('bad apps');
+    if (p.widgets != null && !Array.isArray(p.widgets)) throw new Error('bad widgets');
+    p.apps = (p.apps || []).filter((a) => obj(a) && typeof a.id === 'string' && typeof a.url === 'string');
+    p.widgets = (p.widgets || []).filter((w) => obj(w) && typeof w.id === 'string' && typeof w.type === 'string');
+    if (typeof p.name !== 'string') p.name = p.id;
   }
+  if (st.settings != null && !obj(st.settings)) throw new Error('bad settings');
+  if (!st.profiles.some((p) => p.id === st.activeProfile)) st.activeProfile = st.profiles[0].id;
+  const out = { state: st };
+  if (obj(data.notes) && Array.isArray(data.notes.list)) {
+    out.notes = { ...data.notes, list: data.notes.list.filter((n) => obj(n) && typeof n.id === 'string') };
+  }
+  for (const [k, v] of Object.entries(data)) {
+    if (/^icon:[\w-]{1,60}$/.test(k) && typeof v === 'string' && v.startsWith('data:image/') && v.length < 3e6) out[k] = v;
+  }
+  return out;
+}
+
+async function importBackup(file) {
+  let data;
+  try {
+    data = checkBackup(JSON.parse(await file.text()));
+  } catch {
+    uiAlert({ title: 'Can’t import this file', message: 'That file isn’t a backup from this new tab page, or it’s damaged. Choose a file made with Export.' });
+    return;
+  }
+  await store.set(data);
+  location.reload();
 }
 
 function initSettings() {
@@ -2866,4 +2897,32 @@ async function boot() {
     loadIcons(state.profiles.flatMap((p) => p.apps)); // folders in other spots catch up too
   });
 }
-boot();
+// If BetterTab can't start (saved data damaged in some unexpected way), show a way out instead of
+// a blank new tab: save a copy of what's there, or start fresh. Notes and wallpapers are kept.
+function showRecovery(err) {
+  note('BetterTab could not start', err);
+  if (document.getElementById('btRecover')) return;
+  const box = document.createElement('div');
+  box.id = 'btRecover';
+  box.className = 'bt-recover';
+  box.innerHTML = `<div class="bt-recover-card" role="alertdialog" aria-labelledby="btRecoverTitle">
+      <h2 id="btRecoverTitle">BetterTab couldn’t start</h2>
+      <p>Your saved setup looks damaged. You can keep a copy of it, then start fresh. Your notes and wallpapers stay.</p>
+      <div class="bt-recover-btns"><button type="button" data-k="save">Save a copy</button><button type="button" class="primary" data-k="fresh">Start fresh</button></div>
+    </div>`;
+  box.querySelector('[data-k="save"]').addEventListener('click', async () => {
+    const all = await store.getAll().catch(() => ({}));
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(all, null, 1)], { type: 'application/json' }));
+    a.download = 'bettertab-damaged-setup.json';
+    a.click();
+  });
+  box.querySelector('[data-k="fresh"]').addEventListener('click', async () => {
+    const old = (await store.get('state').catch(() => ({}))).state;
+    await store.set({ 'broken:state': old ?? null, state: freshState() });
+    location.reload();
+  });
+  document.body.append(box);
+}
+
+boot().catch(showRecovery);

@@ -13,7 +13,7 @@
 //
 // Not for a store install: the Chrome Web Store doesn't allow extensions to replace their own code.
 import { unzip } from './unzip.js';
-import { compareVersions, currentVersion } from './updates.js';
+import { compareVersions, currentVersion, freshRelease, isReleaseZip } from './updates.js';
 import * as store from './store.js';
 
 const DB = 'bettertab-updater', STORE = 'handles', KEY = 'folder';
@@ -130,7 +130,13 @@ export async function writeFiles(dir, files, onProgress) {
  */
 export async function installUpdate(rel, onStep = () => {}, { beforePick } = {}) {
   if (!canUpdateInPlace()) throw new Error('This browser can’t update BetterTab in place. Use Download instead.');
-  if (!/\.zip(\?|$)/i.test(rel.download || '')) throw new Error('This release has no zip to install. Use Download instead.');
+  // Never install from a saved record (it could have come from an imported file): ask GitHub now,
+  // and only accept a zip from this repository's own releases.
+  onStep('Checking GitHub…', null);
+  rel = await freshRelease().catch(() => null);
+  if (!rel) throw new Error('Couldn’t reach GitHub to check the release. Try again in a moment.');
+  if (!isReleaseZip(rel.download)) throw new Error('This release has no BetterTab zip to install. Use Download instead.');
+  if (compareVersions(rel.version, await currentVersion()) <= 0) throw new Error('You already have the latest version.');
   onStep('Choose your BetterTab folder…', null);
   const dir = await folderToUpdate(beforePick);
   onStep('Downloading…', 0);
@@ -141,6 +147,7 @@ export async function installUpdate(rel, onStep = () => {}, { beforePick } = {})
   try { m = JSON.parse(new TextDecoder().decode(files.get('manifest.json'))); } catch { /* checked below */ }
   if (!m || m.name !== 'BetterTab') throw new Error('The download isn’t a BetterTab release.');
   if (compareVersions(m.version, await currentVersion()) <= 0) throw new Error(`The download is BetterTab ${m.version}, which isn’t newer than what you have.`);
+  if (compareVersions(m.version, rel.version) !== 0) throw new Error('The download doesn’t match the release on GitHub. Use Download instead.');
   onStep('Installing…', 0.75);
   await writeFiles(dir, files, (f) => onStep(`Installing… ${Math.round(f * 100)}%`, 0.75 + f * 0.25));
   await store.set({ [JUST_UPDATED]: m.version }); // the next new tab says "Updated to …"
