@@ -5,7 +5,9 @@
 //     let a page change files without that). The folder is remembered; the browser may ask to
 //     allow editing again on a later update.
 //  2. The release's zip is downloaded from GitHub and unpacked here, in the browser.
-//  3. Its files are written over the old ones (manifest.json last), then BetterTab reloads itself.
+//  3. Its files are written into a staging folder. Only once that write finishes are they swapped
+//     into the live folder (manifest.json last). A failed update leaves the installed files as they were.
+//     Then BetterTab reloads itself.
 //
 // Your settings, notes and wallpapers live in the browser, not the folder, so they stay.
 // Safety checks: the folder must be the BetterTab that's running (same name and version), it must
@@ -105,22 +107,120 @@ export function stripTop(files) {
   return new Map(names.map((n) => [n.slice(top.length), files.get(n)]));
 }
 
+// Hidden folders used only while installing. They are removed when the update finishes or fails.
+const STAGING = '.bettertab-staging';
+const BACKUP = '.bettertab-backup';
+
+/** Path segments inside the BetterTab folder, or null when the path could leave it. */
+function partsOf(path) {
+  const parts = String(path).split('/').filter(Boolean);
+  if (!parts.length || parts.some((p) => p === '.' || p === '..')) return null;
+  return parts;
+}
+async function discard(dir, name) {
+  try { await dir.removeEntry(name, { recursive: true }); } catch { /* not there */ }
+}
+async function subdir(dir, parts, create) {
+  let d = dir;
+  for (const p of parts) d = await d.getDirectoryHandle(p, { create });
+  return d;
+}
+async function hasFile(dir, parts) {
+  try {
+    await (await subdir(dir, parts.slice(0, -1), false)).getFileHandle(parts.at(-1));
+    return true;
+  } catch { return false; }
+}
+async function readBytes(dir, parts) {
+  const fh = await (await subdir(dir, parts.slice(0, -1), false)).getFileHandle(parts.at(-1));
+  return new Uint8Array(await (await fh.getFile()).arrayBuffer());
+}
+async function removeFile(dir, parts) {
+  await (await subdir(dir, parts.slice(0, -1), false)).removeEntry(parts.at(-1));
+}
+/** Replace one file only when close() finishes, so a failed write keeps the previous bytes. */
+async function writeBytes(dir, parts, bytes) {
+  const existed = await hasFile(dir, parts);
+  const fh = await (await subdir(dir, parts.slice(0, -1), true)).getFileHandle(parts.at(-1), { create: true });
+  const w = await fh.createWritable();
+  try {
+    await w.write(bytes);
+    await w.close();
+  } catch (err) {
+    await w.abort?.().catch(() => {});
+    if (!existed) await removeFile(dir, parts).catch(() => {});
+    throw err;
+  }
+}
+const samePath = (a, b) => a.length === b.length && a.every((p, i) => p === b[i]);
+
 /** Write files (path → bytes) into dir, making folders as needed. manifest.json goes last. */
 export async function writeFiles(dir, files, onProgress) {
-  const order = [...files.keys()].filter((n) => n !== 'manifest.json');
-  if (files.has('manifest.json')) order.push('manifest.json');
+  const order = [...files.keys()].filter((n) => n !== 'manifest.json' && partsOf(n));
+  if (files.has('manifest.json') && partsOf('manifest.json')) order.push('manifest.json');
   let i = 0;
   for (const path of order) {
-    const parts = path.split('/').filter(Boolean);
-    if (parts.some((p) => p === '..' || p === '.')) continue; // never outside the folder
-    let d = dir;
-    for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p, { create: true });
-    const fh = await d.getFileHandle(parts.at(-1), { create: true });
-    const w = await fh.createWritable();
-    await w.write(files.get(path));
-    await w.close();
+    const parts = partsOf(path);
+    await writeBytes(dir, parts, files.get(path));
     onProgress?.(++i / order.length);
   }
+}
+
+/**
+ * Write the release into a staging folder, and only then swap it into the live folder.
+ * If the staging write fails, the live folder is not touched. If the swap fails, the
+ * previous files are put back, so old and new copies are not mixed.
+ */
+export async function commitFiles(dir, files, onProgress) {
+  const paths = [...files.keys()].map(partsOf).filter(Boolean);
+  const order = [...paths.filter((p) => !(p.length === 1 && p[0] === 'manifest.json')), ...paths.filter((p) => p.length === 1 && p[0] === 'manifest.json')];
+  await discard(dir, STAGING);
+  await discard(dir, BACKUP);
+  const staging = await dir.getDirectoryHandle(STAGING, { create: true });
+  const leftAsItWas = 'The update didn’t finish writing. Installed BetterTab was left as it was.';
+  try {
+    await writeFiles(staging, files, (f) => onProgress?.(f * 0.85));
+    const staged = await readText(staging, 'manifest.json');
+    const expected = files.has('manifest.json') ? new TextDecoder().decode(files.get('manifest.json')) : '';
+    let parsed = null;
+    try { parsed = JSON.parse(staged); } catch { /* checked below */ }
+    if (!staged || staged !== expected || !parsed || parsed.name !== 'BetterTab') throw new Error(leftAsItWas);
+  } catch (err) {
+    await discard(dir, STAGING);
+    if (err instanceof Error && err.message === leftAsItWas) throw err;
+    throw new Error(leftAsItWas);
+  }
+  const backup = await dir.getDirectoryHandle(BACKUP, { create: true });
+  const had = [];
+  const placed = [];
+  try {
+    for (const parts of paths) {
+      if (await hasFile(dir, parts)) {
+        await writeBytes(backup, parts, await readBytes(dir, parts));
+        had.push(parts);
+      }
+    }
+    let n = 0;
+    for (const parts of order) {
+      await writeBytes(dir, parts, await readBytes(staging, parts));
+      placed.push(parts);
+      onProgress?.(0.85 + (++n / order.length) * 0.15);
+    }
+  } catch {
+    try {
+      for (const parts of placed) {
+        if (had.some((p) => samePath(p, parts))) await writeBytes(dir, parts, await readBytes(backup, parts));
+        else await removeFile(dir, parts);
+      }
+    } catch {
+      throw new Error('The update stopped halfway and could not be undone. Download BetterTab.zip and replace the folder by hand.');
+    }
+    await discard(dir, STAGING);
+    await discard(dir, BACKUP);
+    throw new Error('The update didn’t finish installing. Installed BetterTab was left as it was.');
+  }
+  await discard(dir, STAGING).catch(() => {});
+  await discard(dir, BACKUP).catch(() => {});
 }
 
 /**
@@ -149,7 +249,7 @@ export async function installUpdate(rel, onStep = () => {}, { beforePick } = {})
   if (compareVersions(m.version, await currentVersion()) <= 0) throw new Error(`The download is BetterTab ${m.version}, which isn’t newer than what you have.`);
   if (compareVersions(m.version, rel.version) !== 0) throw new Error('The download doesn’t match the release on GitHub. Use Download instead.');
   onStep('Installing…', 0.75);
-  await writeFiles(dir, files, (f) => onStep(`Installing… ${Math.round(f * 100)}%`, 0.75 + f * 0.25));
+  await commitFiles(dir, files, (f) => onStep(`Installing… ${Math.round(f * 100)}%`, 0.75 + f * 0.25));
   await store.set({ [JUST_UPDATED]: m.version }); // the next new tab says "Updated to …"
   onStep('Restarting BetterTab…', 1);
   setTimeout(() => chrome.runtime.reload(), 600);

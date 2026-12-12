@@ -1302,6 +1302,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
 
   function build(w) {
     const type = WIDGET_TYPES[w.type];
+    if (!type) return null; // a type this build doesn't know is not drawn
     const el = document.createElement('section');
     applySize(w);
     const look = lookOf(w);
@@ -1340,6 +1341,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     const old = mounted.get(w.id);
     if (!old) return;
     const el = build(w);
+    if (!el) return;
     old.replaceWith(el);
     mounted.set(w.id, el);
     if (gridOn()) render();
@@ -1436,6 +1438,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
 
   function drawMenu(w) {
     const type = WIDGET_TYPES[w.type];
+    if (!type) return;
     // The widget's own settings first, then how it looks. On/off things share one row of pills.
     const own = type.settings?.(w, { apps, openPicker: () => openPicker(w), fitFolder: (n) => fitFolder(w, n) }) || [];
     const sizes = type.dynamicSize && w.data.compact ? [] : sizesOf(w.type); // a compact folder is always 2×2
@@ -1717,6 +1720,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
 
   function render() {
     const list = getList();
+    for (let i = list.length - 1; i >= 0; i--) if (!list[i] || !WIDGET_TYPES[list[i].type]) list.splice(i, 1);
     const ids = new Set(list.map((w) => w.id));
     for (const [id, el] of mounted) if (!ids.has(id)) { el.remove(); mounted.delete(id); }
     layer.classList.toggle('grid-mode', gridOn());
@@ -1736,6 +1740,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     }
     for (const w of list) {
       const el = mounted.get(w.id) || build(w);
+      if (!el) continue;
       mounted.set(w.id, el);
       el.classList.add('free');
       free.append(el);
@@ -1751,6 +1756,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     const placed = [];
     for (const w of order) {
       const el = mounted.get(w.id) || build(w);
+      if (!el) continue;
       mounted.set(w.id, el);
       const [cw, ch] = cellsOf(w);
       const taken = takenBy(placed);

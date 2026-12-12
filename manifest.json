@@ -16,7 +16,14 @@
         "*://*.amazon.in/gp/video/*",
         "*://*.amazon.com/gp/video/*",
         "*://*.amazon.co.uk/gp/video/*",
-        "*://*.amazon.de/gp/video/*"
+        "*://*.amazon.de/gp/video/*",
+        "*://*.amazon.ca/gp/video/*",
+        "*://*.amazon.com.au/gp/video/*",
+        "*://*.amazon.com.mx/gp/video/*",
+        "*://*.amazon.co.jp/gp/video/*",
+        "*://*.amazon.fr/gp/video/*",
+        "*://*.amazon.es/gp/video/*",
+        "*://*.amazon.it/gp/video/*"
       ],
       "js": [
         "js/watch-prime.js"
