@@ -7,7 +7,7 @@ import {
 import { fetchCurrent, searchCities, currentPosition, iconSvg, describe } from './weather.js';
 import { buildSettings } from './settings-ui.js';
 import { uiConfirm, uiAlert } from './ui-dialog.js';
-import { createWidgetLayer, WIDGET_TYPES } from './widgets.js';
+import { createWidgetLayer, WIDGET_TYPES, isKnownWidget } from './widgets.js';
 import { createSearch, ENGINES } from './search.js';
 import { flip, exit, measure, play, reducedMotion } from './motion.js';
 import { openNotes, NOTES_ICON } from './notes.js';
@@ -124,6 +124,9 @@ function normalize(st) {
   // Notes sits in every mode once by default; after that, removing it is respected.
   for (const p of st.profiles) {
     p.apps = p.apps || [];
+    // A widget type this build doesn't know (a newer backup, or a hand-edited one) is ignored.
+    // Known widgets stay, and boot does not throw.
+    if (Array.isArray(p.widgets)) p.widgets = p.widgets.filter((w) => w && isKnownWidget(w.type));
     if (!st.notesAdded && !p.apps.some((a) => a.builtin === 'notes')) p.apps.push(notesApp());
     for (const a of p.apps) if (a.builtin === 'notes') a.url = NOTES_URL; // the extension's address can change
   }
@@ -1801,7 +1804,8 @@ function checkBackup(data) {
     if (p.apps != null && !Array.isArray(p.apps)) throw new Error('bad apps');
     if (p.widgets != null && !Array.isArray(p.widgets)) throw new Error('bad widgets');
     p.apps = (p.apps || []).filter((a) => obj(a) && typeof a.id === 'string' && typeof a.url === 'string');
-    p.widgets = (p.widgets || []).filter((w) => obj(w) && typeof w.id === 'string' && typeof w.type === 'string');
+    // Unknown widget types are skipped so the rest of the backup still imports.
+    p.widgets = (p.widgets || []).filter((w) => obj(w) && typeof w.id === 'string' && typeof w.type === 'string' && isKnownWidget(w.type));
     if (typeof p.name !== 'string') p.name = p.id;
   }
   if (st.settings != null && !obj(st.settings)) throw new Error('bad settings');

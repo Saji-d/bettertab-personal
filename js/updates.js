@@ -10,8 +10,23 @@ import { note } from './quiet-errors.js';
 export const REPO = 'rahul-codes-insta/better-tab';
 const API = `https://api.github.com/repos/${REPO}/releases/latest`;
 const PAGES = `https://github.com/${REPO}/releases`;
-// Update now installs only a zip from this repository's own releases, never another address.
-export const isReleaseZip = (u) => typeof u === 'string' && u.startsWith(`${PAGES}/download/`) && /\.zip$/i.test(u);
+// The zip this repository publishes. v1 installs whichever asset is named like a zip and
+// listed first; that release file is BetterTab.zip. Ask for it by name so a second zip
+// uploaded ahead of it is not what gets installed.
+export const RELEASE_ZIP = 'BetterTab.zip';
+const zipFileName = (u) => {
+  try { return new URL(u).pathname.split('/').pop().toLowerCase(); } catch { return ''; }
+};
+// Update now installs only BetterTab.zip from this repository's own releases, never another address.
+export const isReleaseZip = (u) => typeof u === 'string' && u.startsWith(`${PAGES}/download/`) && zipFileName(u) === RELEASE_ZIP.toLowerCase();
+/** The BetterTab.zip download on a GitHub release, or null when that asset isn't there. */
+export function pickReleaseZip(assets) {
+  const want = RELEASE_ZIP.toLowerCase();
+  for (const a of assets || []) {
+    if (typeof a?.name === 'string' && a.name.toLowerCase() === want && isReleaseZip(a.browser_download_url)) return a.browser_download_url;
+  }
+  return null;
+}
 const isReleasePage = (u) => typeof u === 'string' && (u === PAGES || u.startsWith(`${PAGES}/`));
 const VERSION = /^\d+(\.\d+){0,3}$/;
 /** A release record we're willing to show and install from, or null. */
@@ -52,7 +67,7 @@ async function latestRelease() {
     const r = await fetch(API, { headers: { Accept: 'application/vnd.github+json' }, credentials: 'omit', cache: 'no-store', signal: ctrl.signal });
     if (!r.ok) throw new Error('GitHub releases ' + r.status);
     const j = await r.json();
-    const zip = (j.assets || []).find((a) => /\.zip$/i.test(a.name))?.browser_download_url;
+    const zip = pickReleaseZip(j.assets);
     return clean({ version: String(j.tag_name || '').replace(/^v/i, ''), title: j.name || j.tag_name, notes: j.html_url, download: zip || j.html_url });
   } finally {
     clearTimeout(t);

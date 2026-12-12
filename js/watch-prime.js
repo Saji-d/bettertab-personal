@@ -30,6 +30,9 @@
   /* ---------- helpers ---------- */
 
   const norm = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '');
+  // Titles with no ASCII letters (Japanese, for example) share an empty norm() key.
+  // Compare those as written, and never treat a blank key as a match.
+  const fold = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/\s+/g, '');
   const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
   const isDetailPath = (p) => /\/detail\/|\/dp\//i.test(p);
 
@@ -42,7 +45,12 @@
       .trim();
   }
   // "The Boys - Season 3" vs "The Boys" → same show
-  const sameTitle = (a, b) => { const x = norm(a), y = norm(b); return !!x && !!y && (x.includes(y) || y.includes(x)); };
+  const sameTitle = (a, b) => {
+    const x = norm(a), y = norm(b);
+    if (x && y) return x.includes(y) || y.includes(x);
+    const p = fold(a), q = fold(b);
+    return !!p && !!q && (p.includes(q) || q.includes(p));
+  };
 
   // The main programme is the longest video that has actually started.
   function mainVideo() {
@@ -70,7 +78,8 @@
           const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
           const m = (n) => doc.querySelector(`meta[property="${n}"], meta[name="${n}"]`)?.getAttribute('content')?.trim() || '';
           const info = { title: cleanTitle(m('og:title') || doc.title), poster: m('og:image') };
-          if (info.title && info.poster) posterByTitle.set(norm(info.title.replace(/\s*-\s*Season\s*\d+.*$/i, '')), info.poster);
+          const posterKey = norm(info.title.replace(/\s*-\s*Season\s*\d+.*$/i, ''));
+          if (posterKey && info.poster) posterByTitle.set(posterKey, info.poster);
           return info;
         } catch { return null; }
       })());
@@ -88,7 +97,8 @@
     return '';
   }
 
-  // "Season 3, Ep. 2 Payback" · "Season 1 Episode 3: Pilot" · "S3:E2 Payback" · "Ep. 4 Title"
+  // English only: "Season 3, Ep. 2", "S3E2", "Ep. 4". Other languages keep the title and
+  // progress, and leave the episode number blank. The label on the page is not guessed.
   function parseEpisode(s) {
     s = clean(s);
     let m = s.match(/Season\s*(\d+)\s*[,:·.\-]?\s*Ep(?:isode|\.)?\s*(\d+)\s*[:.·\-–]?\s*(.*)$/i)
@@ -129,7 +139,10 @@
     // Artwork must belong to the title that's playing — never reuse a stale one.
     let poster = '';
     if (info?.poster && (!live || sameTitle(info.title, live))) poster = info.poster;
-    else poster = posterByTitle.get(norm(showTitle)) || '';
+    else {
+      const posterKey = norm(showTitle);
+      if (posterKey) poster = posterByTitle.get(posterKey) || '';
+    }
 
     return {
       service: 'prime',
