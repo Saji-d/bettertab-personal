@@ -141,18 +141,38 @@ async function removeFile(dir, parts) {
 /** Replace one file only when close() finishes, so a failed write keeps the previous bytes. */
 async function writeBytes(dir, parts, bytes) {
   const existed = await hasFile(dir, parts);
-  const fh = await (await subdir(dir, parts.slice(0, -1), true)).getFileHandle(parts.at(-1), { create: true });
-  const w = await fh.createWritable();
+  const parent = await subdir(dir, parts.slice(0, -1), true);
+  const fh = await parent.getFileHandle(parts.at(-1), { create: true });
+  let w;
   try {
+    w = await fh.createWritable();
     await w.write(bytes);
     await w.close();
   } catch (err) {
-    await w.abort?.().catch(() => {});
-    if (!existed) await removeFile(dir, parts).catch(() => {});
+    if (w) await w.abort?.().catch(() => {});
+    // getFileHandle({ create: true }) already made an empty file. If this was new and the
+    // writable never finished, remove it. If it cannot be removed, the caller must not claim
+    // the folder was left unchanged.
+    if (!existed) {
+      try { await parent.removeEntry(parts.at(-1)); }
+      catch {
+        const fail = new Error('The new file could not be removed.');
+        fail.incomplete = true;
+        throw fail;
+      }
+    }
     throw err;
   }
 }
 const samePath = (a, b) => a.length === b.length && a.every((p, i) => p === b[i]);
+
+// One install at a time across open new tabs. The lock covers the swap and its cleanup,
+// so one tab cannot delete the staging or backup folder another tab is still using.
+const UPDATE_LOCK = 'bettertab-update';
+export function withUpdateLock(fn, locks = globalThis.navigator?.locks) {
+  if (!locks?.request) return fn();
+  return locks.request(UPDATE_LOCK, fn);
+}
 
 /** Write files (path → bytes) into dir, making folders as needed. manifest.json goes last. */
 export async function writeFiles(dir, files, onProgress) {
@@ -206,15 +226,17 @@ export async function commitFiles(dir, files, onProgress) {
       placed.push(parts);
       onProgress?.(0.85 + (++n / order.length) * 0.15);
     }
-  } catch {
+  } catch (err) {
+    let undone = !err?.incomplete;
     try {
       for (const parts of placed) {
         if (had.some((p) => samePath(p, parts))) await writeBytes(dir, parts, await readBytes(backup, parts));
         else await removeFile(dir, parts);
       }
     } catch {
-      throw new Error('The update stopped halfway and could not be undone. Download BetterTab.zip and replace the folder by hand.');
+      undone = false;
     }
+    if (!undone) throw new Error('The update stopped halfway and could not be undone. Download BetterTab.zip and replace the folder by hand.');
     await discard(dir, STAGING);
     await discard(dir, BACKUP);
     throw new Error('The update didn’t finish installing. Installed BetterTab was left as it was.');
@@ -249,8 +271,23 @@ export async function installUpdate(rel, onStep = () => {}, { beforePick } = {})
   if (compareVersions(m.version, await currentVersion()) <= 0) throw new Error(`The download is BetterTab ${m.version}, which isn’t newer than what you have.`);
   if (compareVersions(m.version, rel.version) !== 0) throw new Error('The download doesn’t match the release on GitHub. Use Download instead.');
   onStep('Installing…', 0.75);
-  await commitFiles(dir, files, (f) => onStep(`Installing… ${Math.round(f * 100)}%`, 0.75 + f * 0.25));
-  await store.set({ [JUST_UPDATED]: m.version }); // the next new tab says "Updated to …"
-  onStep('Restarting BetterTab…', 1);
-  setTimeout(() => chrome.runtime.reload(), 600);
+  if (globalThis.navigator?.locks?.query) {
+    const { held } = await navigator.locks.query();
+    if (held?.some((l) => l.name === UPDATE_LOCK)) onStep('Waiting for the other update to finish…', null);
+  }
+  await withUpdateLock(async () => {
+    // Another tab may have finished while this one was downloading. The folder on disk is what
+    // matters: the running manifest does not change until reload.
+    let disk = null;
+    try { disk = JSON.parse(await readText(dir, 'manifest.json')); } catch { /* checked below */ }
+    const mine = await currentVersion();
+    if (!disk || disk.name !== 'BetterTab' || compareVersions(disk.version, mine) !== 0) {
+      throw new Error('The BetterTab folder changed while this update was downloading. Try again.');
+    }
+    if (compareVersions(m.version, disk.version) <= 0) throw new Error('You already have the latest version.');
+    await commitFiles(dir, files, (f) => onStep(`Installing… ${Math.round(f * 100)}%`, 0.75 + f * 0.25));
+    await store.set({ [JUST_UPDATED]: m.version }); // the next new tab says "Updated to …"
+    onStep('Restarting BetterTab…', 1);
+    await new Promise((resolve) => setTimeout(() => { try { chrome.runtime.reload(); } finally { resolve(); } }, 600));
+  });
 }

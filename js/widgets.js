@@ -1022,6 +1022,9 @@ function fmtHrs(min) {
 
 /* ---------------- layer ---------------- */
 
+/** A widget type this build can draw. Inherited names such as "constructor" are not types. */
+export const isKnownWidget = (type) => typeof type === 'string' && Object.hasOwn(WIDGET_TYPES, type);
+
 export function createWidgetLayer({ layer, getList, save, getBounds, getSettings, apps, modes }) {
   // The area widgets may occupy: below the mode switcher, above the cards and bar.
   const bounds = (opts) => (getBounds ? getBounds(opts) : { left: 8, top: 8, right: innerWidth - 8, bottom: innerHeight - 8 });
@@ -1301,8 +1304,8 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
   }
 
   function build(w) {
+    if (!isKnownWidget(w.type)) return null; // a type this build doesn't know is not drawn
     const type = WIDGET_TYPES[w.type];
-    if (!type) return null; // a type this build doesn't know is not drawn
     const el = document.createElement('section');
     applySize(w);
     const look = lookOf(w);
@@ -1437,8 +1440,8 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
   }
 
   function drawMenu(w) {
+    if (!isKnownWidget(w.type)) return;
     const type = WIDGET_TYPES[w.type];
-    if (!type) return;
     // The widget's own settings first, then how it looks. On/off things share one row of pills.
     const own = type.settings?.(w, { apps, openPicker: () => openPicker(w), fitFolder: (n) => fitFolder(w, n) }) || [];
     const sizes = type.dynamicSize && w.data.compact ? [] : sizesOf(w.type); // a compact folder is always 2×2
@@ -1720,7 +1723,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
 
   function render() {
     const list = getList();
-    for (let i = list.length - 1; i >= 0; i--) if (!list[i] || !WIDGET_TYPES[list[i].type]) list.splice(i, 1);
+    for (let i = list.length - 1; i >= 0; i--) if (!isKnownWidget(list[i]?.type)) list.splice(i, 1);
     const ids = new Set(list.map((w) => w.id));
     for (const [id, el] of mounted) if (!ids.has(id)) { el.remove(); mounted.delete(id); }
     layer.classList.toggle('grid-mode', gridOn());

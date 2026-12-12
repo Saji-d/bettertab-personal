@@ -8,7 +8,7 @@ if (typeof globalThis.addEventListener !== 'function') globalThis.addEventListen
 if (typeof globalThis.window === 'undefined') globalThis.window = { addEventListener() {} };
 if (typeof globalThis.matchMedia !== 'function') globalThis.matchMedia = () => ({ matches: false });
 
-const { commitFiles } = await import('../js/updater.js');
+const { commitFiles, withUpdateLock } = await import('../js/updater.js');
 const { pickReleaseZip, isReleaseZip, compareVersions, RELEASE_ZIP } = await import('../js/updates.js');
 
 const enc = new TextEncoder();
@@ -23,7 +23,7 @@ function toBytes(data) {
 }
 
 /** A tiny stand-in for the folder picker: files and nested folders, writes finish on close(). */
-function makeFs() {
+function makeFs({ refuseWritable = new Set(), stuckRemove = new Set() } = {}) {
   const log = [];
   function makeDir(prefix) {
     const entries = new Map();
@@ -54,6 +54,7 @@ function makeFs() {
             };
           },
           async createWritable() {
+            if (refuseWritable.has(full)) throw new Error('writable refused');
             let next = null;
             return {
               async write(data) { next = toBytes(data); },
@@ -70,6 +71,8 @@ function makeFs() {
         return handle;
       },
       async removeEntry(name) {
+        const child = prefix ? `${prefix}/${name}` : name;
+        if (stuckRemove.has(child)) throw new DOMException('busy', 'InvalidStateError');
         if (!entries.has(name)) throw new DOMException('not found', 'NotFoundError');
         entries.delete(name);
       },
@@ -204,17 +207,68 @@ test('a finished staging write is swapped in, manifest last, and extra files sta
 });
 
 test('an unknown widget type is ignored and v1 widget types still count as known', async () => {
-  const { WIDGET_TYPES } = await import('../js/widgets.js');
-  // Same rule as backup import and boot: a known type is kept, anything else is skipped.
-  const keep = (w) => !!(w && typeof w === 'object' && typeof w.id === 'string' && typeof w.type === 'string' && WIDGET_TYPES[w.type]);
+  const { WIDGET_TYPES, isKnownWidget } = await import('../js/widgets.js');
   const v1 = ['todo', 'worldclock', 'folder', 'pinterest', 'pomodoro', 'notes', 'capture', 'calendar', 'agenda', 'github', 'forecast', 'gitlab', 'jira', 'gaccounts'];
   const widgets = [
     ...v1.map((type) => ({ id: type, type, data: { title: type } })),
     { id: 'x', type: 'nope', data: {} },
     { id: 'y' },
+    { id: 'c', type: 'constructor' },
+    { id: 'bad', type: { toString: 1 } },
   ];
-  const kept = widgets.filter(keep);
+  const kept = widgets.filter((w) => w && isKnownWidget(w.type));
   assert.deepEqual(kept.map((w) => w.type), v1);
   for (const type of v1) assert.equal(typeof WIDGET_TYPES[type].mount, 'function');
-  assert.equal(WIDGET_TYPES.nope, undefined);
+  assert.equal(isKnownWidget('nope'), false);
+  assert.equal(isKnownWidget('constructor'), false);
+  assert.equal(isKnownWidget({ toString: 1 }), false);
+});
+
+test('a new file whose writable never opens is removed, or the failure is not called unchanged', async () => {
+  const oldManifest = manifest('1.0.0');
+  const files = filesOf([
+    ['js/app.js', 'new'],
+    ['js/extra.js', 'extra'],
+    ['manifest.json', manifest('1.0.1')],
+  ]);
+
+  const cleaned = makeFs({ refuseWritable: new Set(['js/extra.js']) });
+  await seed(cleaned.root, 'manifest.json', oldManifest);
+  await seed(cleaned.root, 'js/app.js', 'old');
+  await seed(cleaned.root, 'keep.txt', 'stay');
+  await assert.rejects(commitFiles(cleaned.root, files), /left as it was/);
+  assert.equal(await textAt(cleaned.root, 'js/app.js'), 'old');
+  assert.equal(await textAt(cleaned.root, 'manifest.json'), oldManifest);
+  assert.equal(await textAt(cleaned.root, 'keep.txt'), 'stay');
+  await assert.rejects(textAt(cleaned.root, 'js/extra.js'));
+
+  const stuck = makeFs({ refuseWritable: new Set(['js/extra.js']), stuckRemove: new Set(['js/extra.js']) });
+  await seed(stuck.root, 'manifest.json', oldManifest);
+  await seed(stuck.root, 'js/app.js', 'old');
+  await assert.rejects(commitFiles(stuck.root, files), /could not be undone/);
+  assert.equal(await textAt(stuck.root, 'js/app.js'), 'old');
+  assert.equal(await textAt(stuck.root, 'manifest.json'), oldManifest);
+  assert.equal(await textAt(stuck.root, 'js/extra.js'), '');
+});
+
+test('the update lock runs one install at a time', async () => {
+  let tail = Promise.resolve();
+  const locks = {
+    request(name, fn) {
+      assert.equal(name, 'bettertab-update');
+      const run = tail.then(() => fn());
+      tail = run.then(() => {}, () => {});
+      return run;
+    },
+  };
+  let inside = 0, max = 0;
+  const hold = new Promise((resolve) => setTimeout(resolve, 20));
+  await Promise.all([
+    withUpdateLock(async () => { inside += 1; max = Math.max(max, inside); await hold; inside -= 1; }, locks),
+    withUpdateLock(async () => { inside += 1; max = Math.max(max, inside); inside -= 1; }, locks),
+  ]);
+  assert.equal(max, 1);
+  let ran = false;
+  await withUpdateLock(async () => { ran = true; }, {});
+  assert.equal(ran, true);
 });
