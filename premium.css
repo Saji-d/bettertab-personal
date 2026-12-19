@@ -226,3 +226,7 @@ body[data-motion="enhanced"] .wall:not(.wall-fg) { animation: bt-drift 48s ease-
 .sr-engine.temp .sr-ename { color: var(--bt-accent); opacity: 1; }
 .sr-input:focus-visible { outline: none; }
 .search.open .sr-bar { border-color: color-mix(in srgb, var(--bt-accent) 42%, transparent); }
+
+/* settings: always-visible explanatory text (hints can fold into an ⓘ; these never do) */
+.s-note { font-size: 12.5px; line-height: 1.5; color: var(--bt-text-2); margin-top: 6px; user-select: text; }
+.s-note b { color: var(--bt-text); font-weight: 600; }
