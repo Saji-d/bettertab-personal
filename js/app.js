@@ -2731,6 +2731,7 @@ const searchUI = createSearch({
     newTab: !!state?.settings?.searchNewTab,
     anywhere: state?.settings?.searchAnywhere !== false,
     hints: state?.settings?.searchHints !== false,
+    prefixes: state?.settings?.searchPrefixes !== false,
   }),
 });
 function applySearchOn() {

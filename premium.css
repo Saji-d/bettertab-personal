@@ -218,3 +218,11 @@ body[data-motion="subtle"] .topbar, body[data-motion="enhanced"] .topbar { anima
 /* Enhanced only: the wallpaper breathes very slowly (paused whenever the tab is hidden) */
 body[data-motion="enhanced"] .wall:not(.wall-fg) { animation: bt-drift 48s ease-in-out infinite alternate; }
 @keyframes bt-drift { from { translate: 0 0; } to { translate: -8px -5px; } }
+
+/* search: /prefix badges, a temporary service shows in the accent colour */
+.sr-opt { display: flex; align-items: center; gap: 10px; }
+.sr-opt > span { flex: 1; }
+.sr-pfx { font: 600 11px/1 var(--bt-font); padding: 3px 6px; border-radius: 6px; background: rgba(255, 255, 255, .08); color: var(--bt-text-2); letter-spacing: 0; }
+.sr-engine.temp .sr-ename { color: var(--bt-accent); opacity: 1; }
+.sr-input:focus-visible { outline: none; }
+.search.open .sr-bar { border-color: color-mix(in srgb, var(--bt-accent) 42%, transparent); }

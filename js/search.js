@@ -2,23 +2,8 @@
 // Typing shows matching apps; Enter opens the top app, or searches with the
 // chosen service. Shift+Enter always searches. The chosen service is remembered.
 
-export const ENGINES = [
-  { id: 'google', ph: 'Search Google or jump to an app', name: 'Google', host: 'google.com', url: (q) => `https://www.google.com/search?q=${q}` },
-  { id: 'claude', ph: 'Ask Claude anything or open an app', name: 'Claude', host: 'claude.ai', url: (q) => `https://claude.ai/new?q=${q}` },
-  { id: 'chatgpt', ph: 'Ask ChatGPT anything or open an app', name: 'ChatGPT', host: 'chatgpt.com', url: (q) => `https://chatgpt.com/?q=${q}` },
-  { id: 'gemini', ph: 'Ask Gemini anything or open an app', name: 'Gemini', host: 'gemini.google.com', url: (q) => `https://gemini.google.com/app?q=${q}`, copy: true },
-  { id: 'perplexity', ph: 'Ask Perplexity or open an app', name: 'Perplexity', host: 'perplexity.ai', url: (q) => `https://www.perplexity.ai/search?q=${q}` },
-  { id: 'youtube', ph: 'Find a video or open an app', name: 'YouTube', host: 'youtube.com', url: (q) => `https://www.youtube.com/results?search_query=${q}` },
-  { id: 'duckduckgo', ph: 'Search privately or jump to an app', name: 'DuckDuckGo', host: 'duckduckgo.com', url: (q) => `https://duckduckgo.com/?q=${q}` },
-  { id: 'bing', ph: 'Search Bing or jump to an app', name: 'Bing', host: 'bing.com', url: (q) => `https://www.bing.com/search?q=${q}` },
-  { id: 'yahoo', ph: 'Search Yahoo or jump to an app', name: 'Yahoo', host: 'yahoo.com', url: (q) => `https://search.yahoo.com/search?p=${q}` },
-  { id: 'brave', ph: 'Search Brave or jump to an app', name: 'Brave Search', host: 'search.brave.com', url: (q) => `https://search.brave.com/search?q=${q}` },
-  { id: 'wikipedia', ph: 'Look something up or open an app', name: 'Wikipedia', host: 'wikipedia.org', url: (q) => `https://en.wikipedia.org/w/index.php?search=${q}` },
-  { id: 'maps', ph: 'Find a place or open an app', name: 'Google Maps', host: 'maps.google.com', url: (q) => `https://www.google.com/maps/search/${q}` },
-  { id: 'amazon', ph: 'Shop Amazon or open an app', name: 'Amazon', host: 'amazon.in', url: (q) => `https://www.amazon.in/s?k=${q}` },
-  { id: 'github', ph: 'Find code on GitHub or open an app', name: 'GitHub', host: 'github.com', url: (q) => `https://github.com/search?q=${q}` },
-  { id: 'reddit', ph: 'Search Reddit or open an app', name: 'Reddit', host: 'reddit.com', url: (q) => `https://www.reddit.com/search/?q=${q}` },
-];
+import { ENGINES, engineById, parsePrefix, asUrl, searchUrl } from './search-core.js';
+export { ENGINES };
 
 const ICON = {
   search: '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l4.5 4.5"/></g></svg>',
@@ -67,12 +52,16 @@ export function createSearch({ root, getApps, iconFor, getEngine, setEngine, get
   let sel = 0;            // index in matches; matches.length = the "search" option
   let lastKey = '';
 
-  const engine = () => ENGINES.find((e) => e.id === getEngine()) || ENGINES[0];
+  let slashStart = false; // opened with the / key: that first / may be the start of a /prefix, otherwise it is dropped
+  const val = () => { const v = input.value; return slashStart && v.startsWith('/') && !/^\/(g|gh|c|a|ai|p)?$/i.test(v) ? v.slice(1) : v; };
+  let temp = null; // a /prefix picks a service for this search only
+  const engine = () => (temp ? engineById(temp) : engineById(getEngine()));
 
   function paintEngine() {
     const e = engine();
     engineName.textContent = e.name;
-    engineBtn.title = `Searching with ${e.name}`;
+    engineBtn.title = temp ? `${e.name} for this search (Backspace to undo)` : `Searching with ${e.name}`;
+    engineBtn.classList.toggle('temp', !!temp);
     input.placeholder = root.classList.contains('open') ? e.ph : 'Search';
   }
 
@@ -97,7 +86,8 @@ export function createSearch({ root, getApps, iconFor, getEngine, setEngine, get
     if (!force && input.value.trim()) return;
     hidePlaceholder();
     root.classList.remove('open', 'menu-open', 'has-results');
-    if (force) input.value = '';
+    if (force) { input.value = ''; temp = null; }
+    if (!input.value) slashStart = false;
     matches = [];
     paintEngine();
     renderHint();
@@ -112,9 +102,10 @@ export function createSearch({ root, getApps, iconFor, getEngine, setEngine, get
       b.className = 'sr-opt';
       b.setAttribute('role', 'option');
       b.setAttribute('aria-selected', String(e.id === engine().id));
-      b.innerHTML = `<span></span>${e.id === engine().id ? ICON.check : ''}`;
+      b.innerHTML = `<span></span>${e.prefix && getOptions().prefixes !== false ? `<kbd class="sr-pfx">/${e.prefix}</kbd>` : ''}${e.id === engine().id ? ICON.check : ''}`;
       b.querySelector('span').textContent = e.name;
       b.addEventListener('click', () => {
+        temp = null;
         setEngine(e.id);
         root.classList.remove('menu-open');
         paintEngine(); update();
@@ -133,7 +124,7 @@ export function createSearch({ root, getApps, iconFor, getEngine, setEngine, get
 
   /* ---------- results ---------- */
   function update() {
-    const q = input.value.trim().toLowerCase();
+    const q = val().trim().toLowerCase();
     const key = q;
     matches = q && getOptions().apps !== false ? getApps()
       .map((a) => ({ a, s: score(a, q) }))
@@ -171,15 +162,23 @@ export function createSearch({ root, getApps, iconFor, getEngine, setEngine, get
   }
 
   function renderHint() {
-    const q = input.value.trim();
+    const q = val().trim();
     const e = engine();
     if (!q || getOptions().hints === false) { hint.innerHTML = ''; root.classList.remove('has-hint'); return; }
     root.classList.add('has-hint');
     const app = matches[sel];
-    hint.innerHTML = app
-      ? `Press <kbd>Enter</kbd> to open <b></b><span class="sr-sep">·</span><kbd>Shift</kbd> <kbd>Enter</kbd> to search ${e.name}`
-      : `Press <kbd>Enter</kbd> to search ${e.name}`;
-    if (app) hint.querySelector('b').textContent = app.name;
+    const link = asUrl(q);
+    const copyNote = (e.ai && e.id !== 'perplexity') || e.copy ? `<span class="sr-sep">·</span><kbd>Ctrl</kbd> <kbd>Enter</kbd> copy &amp; open ${e.name}` : '';
+    if (link) {
+      let host = q; try { host = new URL(link).host; } catch { /* keep text */ }
+      hint.innerHTML = `Press <kbd>Enter</kbd> to open <b></b><span class="sr-sep">·</span><kbd>Shift</kbd> <kbd>Enter</kbd> to search ${e.name}`;
+      hint.querySelector('b').textContent = host;
+    } else if (app) {
+      hint.innerHTML = `Press <kbd>Enter</kbd> to open <b></b><span class="sr-sep">·</span><kbd>Shift</kbd> <kbd>Enter</kbd> to search ${e.name}`;
+      hint.querySelector('b').textContent = app.name;
+    } else {
+      hint.innerHTML = `Press <kbd>Enter</kbd> to ${e.ai ? 'ask' : 'search'} ${e.name}${copyNote}`;
+    }
   }
 
   /* ---------- go ---------- */
@@ -187,21 +186,49 @@ export function createSearch({ root, getApps, iconFor, getEngine, setEngine, get
     if (getOptions().newTab) { window.open(url, '_blank', 'noopener'); close(true); input.blur(); } else location.assign(url);
   }
   async function search() {
-    const q = input.value.trim();
+    const q = val().trim();
     if (!q) return;
     const e = engine();
     if (e.copy) { try { await navigator.clipboard.writeText(q); } catch { /* no clipboard */ } }
-    go(e.url(encodeURIComponent(q)));
+    go(searchUrl(e, q));
+  }
+  // Ctrl/⌘+Enter: you asked for it, so your text goes to the clipboard and the service's own page opens.
+  // Nothing is typed into the site and nothing is sent for you.
+  async function copyAndOpen() {
+    const q = val().trim();
+    if (!q) return;
+    try { await navigator.clipboard.writeText(q); } catch { /* no clipboard */ }
+    go(engine().home);
+  }
+  function cycleEngine(dir) {
+    const i = ENGINES.findIndex((x) => x.id === engine().id);
+    temp = null;
+    setEngine(ENGINES[(i + dir + ENGINES.length) % ENGINES.length].id);
+    paintEngine(); update();
+  }
+  function applyPrefix() {
+    if (getOptions().prefixes === false) return;
+    const p = parsePrefix(input.value);
+    if (!p) return;
+    temp = p.engine; input.value = p.query; slashStart = false; paintEngine();
   }
 
   input.addEventListener('focus', open);
   bar.addEventListener('click', () => input.focus());
-  input.addEventListener('input', () => { root.classList.remove('menu-open'); update(); });
+  input.addEventListener('input', () => { root.classList.remove('menu-open'); applyPrefix(); update(); });
   input.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter') {
       ev.preventDefault();
+      if (ev.ctrlKey || ev.metaKey) { copyAndOpen(); return; }
+      const link = asUrl(val());
       const app = matches[sel];
-      if (app && !ev.shiftKey) go(app.url); else search();
+      if (link && !ev.shiftKey) go(link);
+      else if (app && !ev.shiftKey) go(app.url);
+      else search();
+    } else if (ev.altKey && (ev.key === 'ArrowUp' || ev.key === 'ArrowDown')) {
+      ev.preventDefault(); cycleEngine(ev.key === 'ArrowDown' ? 1 : -1);
+    } else if (ev.key === 'Backspace' && temp && !input.value) {
+      ev.preventDefault(); temp = null; paintEngine(); update();
     } else if (ev.key === 'Escape') {
       ev.preventDefault();
       if (root.classList.contains('menu-open')) { root.classList.remove('menu-open'); return; }
@@ -226,7 +253,12 @@ export function createSearch({ root, getApps, iconFor, getEngine, setEngine, get
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
     if (document.querySelector('dialog[open], .notes-overlay:not([hidden])') || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
     if (e.key === '/' || (getOptions().anywhere !== false && e.key.length === 1 && /\S/.test(e.key))) {
-      if (e.key === '/') e.preventDefault();
+      if (e.key === '/') {
+        e.preventDefault();
+        input.focus();
+        if (getOptions().prefixes !== false && !input.value) { input.value = '/'; slashStart = true; }
+        return;
+      }
       input.focus();
     }
   });
