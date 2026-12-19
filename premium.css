@@ -230,3 +230,32 @@ body[data-motion="enhanced"] .wall:not(.wall-fg) { animation: bt-drift 48s ease-
 /* settings: always-visible explanatory text (hints can fold into an ⓘ; these never do) */
 .s-note { font-size: 12.5px; line-height: 1.5; color: var(--bt-text-2); margin-top: 6px; user-select: text; }
 .s-note b { color: var(--bt-text); font-weight: 600; }
+
+/* ---------- GitHub widget extras ---------- */
+.gh { gap: 8px; padding: 14px 18px 12px; }
+.gh-head { align-items: center; }
+.gh-sub { font-weight: 500; font-size: 12.5px; color: var(--gh-muted); overflow: hidden; text-overflow: ellipsis; }
+.gh-src { margin-left: auto; font: 600 10.5px/1 var(--bt-font); letter-spacing: .02em; padding: 3px 7px; border-radius: 99px; color: var(--gh-muted); box-shadow: inset 0 0 0 1px currentColor; opacity: .85; }
+.gh-refresh { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--gh-muted); cursor: pointer; }
+.gh-refresh:hover { background: rgba(127, 127, 127, .18); color: var(--gh-text); }
+.gh-refresh.spin svg { animation: bt-spin 1s linear infinite; }
+@keyframes bt-spin { to { transform: rotate(360deg); } }
+.gh-repos { display: flex; gap: 6px; flex-wrap: wrap; }
+.gh-chip { font: 550 12px/1 var(--bt-font); padding: 5px 9px; border-radius: 99px; color: var(--gh-text); text-decoration: none; background: rgba(127, 127, 127, .16); }
+.gh-chip:hover { background: rgba(127, 127, 127, .28); }
+.gh-feed { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; flex: none; }
+.gh-feed a { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: baseline; padding: 5px 2px; font-size: 12.5px; color: var(--gh-text); text-decoration: none; border-radius: 8px; }
+.gh-feed a:hover { background: rgba(127, 127, 127, .14); }
+.gh-ev-r, .gh-feed time, .gh-empty { color: var(--gh-muted); }
+.gh-empty { font-size: 12.5px; padding: 6px 2px; }
+.gh-upd { font-size: 11.5px; opacity: .8; }
+.gh-streak { margin-left: 0; }
+.gh-foot { flex-wrap: wrap; }
+.gh-foot .gh-upd { margin-left: auto; order: 3; }
+.wcn-l { display: grid; gap: 6px; font-size: 12.5px; font-weight: 600; margin-bottom: 10px; }
+.wcn-opt { font-weight: 500; opacity: .6; }
+.wcn-auth { margin: 6px 0 10px; font-size: 12.5px; }
+.wcn-auth summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.wcn-auth code { font-size: 11.5px; padding: 1px 4px; border-radius: 4px; background: rgba(127, 127, 127, .2); }
+.wcn-msg { min-height: 1.2em; font-size: 12.5px; margin: 4px 0; }
+.wcn-msg.err { color: var(--bt-danger); }

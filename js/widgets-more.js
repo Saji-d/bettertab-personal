@@ -4,6 +4,7 @@ import * as store from './store.js';
 import { openNotes, listNotes, titleOf, snippetOf, when, NOTES_LOGO } from './notes.js';
 import { fetchForecast, searchCities, currentPosition, iconSvg, iconColor, skyOf, describe, kindOf } from './weather.js';
 import { fmtTime as fmtClock } from './timefmt.js';
+import { validUser, validRepo, repoUrl, parseRepos, getToken, setToken, clearToken, publicGraph, signedInGraph, publicEvents, streakOf, ago, scrub, MIN_MANUAL_GAP } from './github.js';
 
 // Notes widgets redraw when notes change (here or in another tab).
 const notesWidgets = new Set();
@@ -125,36 +126,6 @@ function onDay(ev, day) {
   const to = new Date(from); to.setDate(to.getDate() + 1);
   const end = ev.end || new Date(ev.start.getTime() + (ev.allDay ? 86400000 : 0));
   return ev.start < to && end > from;
-}
-
-/* ---------------- GitHub contributions ---------------- */
-// Read from github.com/users/<name>/contributions, the same public page the profile shows.
-// Cached for 30 minutes per name so every new tab doesn't ask GitHub again.
-const GH_TTL = 30 * 60 * 1000;
-async function loadContrib(user, force = false) {
-  const key = 'gh:' + user.toLowerCase();
-  if (!force) {
-    try { const hit = JSON.parse(localStorage.getItem(key)); if (hit && Date.now() - hit.at < GH_TTL) return hit; } catch { /* no cache */ }
-  }
-  const r = await fetch(`https://github.com/users/${encodeURIComponent(user)}/contributions`, { credentials: 'omit' });
-  if (r.status === 404) throw new Error('No GitHub user with that name.');
-  if (!r.ok) throw new Error('Couldn’t reach GitHub.');
-  const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
-  const days = [...doc.querySelectorAll('[data-date][data-level]')]
-    .map((td) => ({ date: td.getAttribute('data-date'), level: +td.getAttribute('data-level') || 0 }))
-    .sort((a, b) => (a.date < b.date ? -1 : 1));
-  if (!days.length) throw new Error('Couldn’t read that contribution graph.');
-  const total = +((doc.querySelector('h2')?.textContent || '').replace(/[^\d]/g, '')) || 0;
-  const data = { at: Date.now(), user, days, total };
-  try { localStorage.setItem(key, JSON.stringify(data)); } catch { /* full */ }
-  return data;
-}
-function contribStreak(days) {
-  let i = days.length - 1;
-  if (i >= 0 && !days[i].level) i--; // today can still be empty
-  let n = 0;
-  for (; i >= 0 && days[i].level; i--) n++;
-  return n;
 }
 
 const wxCache = new Map();
@@ -709,107 +680,205 @@ export const extraWidgets = {
   },
 
   github: {
-    name: 'GitHub contributions',
-    description: 'Your contribution graph, total for the year and current streak.',
+    name: 'GitHub activity',
+    description: 'Contribution graph, recent public activity and your repository shortcuts.',
     icon: I.gh,
     hideName: true,
     theme: {}, // its own look ("Default"): white
     size: '4x2',
-    sizes: ['4x2'],
-    create: () => ({}),
+    sizes: ['4x2', '4x4'],
+    create: () => ({ showActivity: true }),
     mount(body, w, api) {
       const d = w.data;
-      if (!d.user) {
-        body.innerHTML = `<div class="gh-setup"><span class="gh-logo">${I.gh}</span><p>Your contribution graph, right on your new tab.</p><button type="button">Connect GitHub</button></div>`;
+      const setup = (msg) => {
+        body.innerHTML = `<div class="gh-setup"><span class="gh-logo">${I.gh}</span><p></p><button type="button">Connect GitHub</button></div>`;
+        body.querySelector('p').textContent = msg;
         body.querySelector('button').addEventListener('click', () => api.connect?.());
-        return;
+      };
+      const ICON_REFRESH = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5"/></svg>';
+      body.innerHTML = `<div class="gh">
+        <div class="gh-head"><b class="gh-total">–</b><span class="gh-sub">contributions in the last year</span><span class="gh-src" hidden></span><button type="button" class="gh-refresh" aria-label="Refresh GitHub data" title="Refresh">${ICON_REFRESH}</button></div>
+        <div class="gh-grid" aria-hidden="true"></div>
+        <div class="gh-repos" hidden></div>
+        <ul class="gh-feed" hidden aria-label="Recent public activity"></ul>
+        <div class="gh-foot"><a class="gh-user" target="_blank" rel="noreferrer"></a><span class="gh-streak"><b>–</b> day streak</span><span class="gh-upd"></span></div>
+      </div>`;
+      const $ = (c) => body.querySelector(c);
+      const grid = $('.gh-grid'), user = $('.gh-user'), upd = $('.gh-upd'), src = $('.gh-src'), feed = $('.gh-feed'), repos = $('.gh-repos'), refreshBtn = $('.gh-refresh');
+      const card = body.closest('.widget');
+      let graph = null, events = null, signedIn = false, gone = false;
+      let who = d.user || '';
+      const paintUser = () => {
+        user.textContent = who ? '@' + who : '';
+        user.href = who ? `https://github.com/${encodeURIComponent(who)}` : '#';
+        user.hidden = d.showUser === false || !who;
+      };
+      paintUser();
+      $('.gh-streak').hidden = d.showStreak === false;
+      $('.gh-foot').hidden = d.showUser === false && d.showStreak === false && !graph;
+      // Repository shortcuts: plain links to github.com, validated names only.
+      const list = (d.repos || []).filter(validRepo);
+      repos.hidden = !list.length;
+      for (const r of list) {
+        const a = document.createElement('a');
+        a.href = repoUrl(r); a.target = '_blank'; a.rel = 'noreferrer'; a.className = 'gh-chip';
+        a.textContent = r.split('/')[1]; a.title = r;
+        repos.append(a);
       }
-      body.innerHTML = `<div class="gh"><div class="gh-head"><b class="gh-total">–</b><span>contributions in the last year</span></div><div class="gh-grid" aria-hidden="true"></div><div class="gh-foot"><a class="gh-user" target="_blank" rel="noreferrer"></a><span class="gh-streak"><b>–</b> day streak</span></div></div>`;
-      const grid = body.querySelector('.gh-grid'), user = body.querySelector('.gh-user');
-      user.textContent = '@' + d.user;
-      user.href = `https://github.com/${encodeURIComponent(d.user)}`;
-      body.querySelector('.gh-foot').hidden = d.showUser === false && d.showStreak === false;
-      user.hidden = d.showUser === false;
-      body.querySelector('.gh-streak').hidden = d.showStreak === false;
-      let data = null;
-      // As many weeks as fit across, newest on the right; one column per week, Sunday at the top.
+      const wantFeed = () => d.showActivity !== false && (card?.getBoundingClientRect().height || 0) > 260;
+
       function draw() {
-        if (!data) return;
+        if (!graph) return;
         const h = grid.clientHeight, wd = grid.clientWidth;
         if (!h || !wd) return;
         const gap = Math.max(2, Math.round(h * 0.035));
         const cell = (h - gap * 6) / 7;
         const weeks = Math.max(1, Math.floor((wd + gap) / (cell + gap)));
-        const last = data.days[data.days.length - 1];
+        const last = graph.days[graph.days.length - 1];
         const lastDow = new Date(last.date + 'T00:00').getDay();
         const n = (weeks - 1) * 7 + lastDow + 1;
-        const shown = data.days.slice(-n);
+        const shown = graph.days.slice(-n);
         grid.style.setProperty('--cell', cell + 'px');
         grid.style.setProperty('--gap', gap + 'px');
         grid.style.gridTemplateColumns = `repeat(${weeks}, var(--cell))`;
-        grid.innerHTML = shown.map((x) => `<i class="l${Math.min(4, x.level)}" title="${x.date}"></i>`).join('');
+        grid.replaceChildren(...shown.map((x) => {
+          const i = document.createElement('i');
+          i.className = 'l' + Math.min(4, x.level);
+          i.title = x.count != null ? `${x.date}: ${x.count}` : x.date; // counts only where GitHub gave them
+          return i;
+        }));
       }
       function paint() {
-        body.querySelector('.gh-total').textContent = data.total.toLocaleString();
-        body.querySelector('.gh-streak b').textContent = contribStreak(data.days);
+        $('.gh-total').textContent = graph.total.toLocaleString();
+        $('.gh-streak b').textContent = streakOf(graph.days);
+        // Say which data this is: the public page, or counts from your own signed-in account.
+        src.hidden = false;
+        src.textContent = signedIn ? 'Signed in' : 'Public';
+        src.title = signedIn ? 'Counts from your own GitHub account, including private contributions you chose to count' : 'Public data only: private contributions are not included';
+        $('.gh-sub').textContent = signedIn ? 'contributions in the last year' : 'public contributions in the last year';
+        upd.textContent = graph.at ? `Updated ${new Date(graph.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${graph.offline ? ' · offline' : ''}` : '';
+        if (graph.user) { who = graph.user; paintUser(); }
+        $('.gh-foot').hidden = false;
+        card?.classList.remove('gh-error');
         draw();
       }
-      new ResizeObserver(draw).observe(grid);
+      function paintFeed() {
+        feed.hidden = !(wantFeed() && who);
+        if (feed.hidden) return;
+        feed.replaceChildren();
+        const items = events?.items || [];
+        if (!items.length) {
+          const li = document.createElement('li'); li.className = 'gh-empty';
+          li.textContent = events ? 'No recent public activity.' : 'Loading activity…';
+          feed.append(li);
+        }
+        for (const it of items.slice(0, 5)) {
+          const li = document.createElement('li');
+          const a = document.createElement('a'); a.href = it.url; a.target = '_blank'; a.rel = 'noreferrer';
+          const t = document.createElement('span'); t.className = 'gh-ev-t'; t.textContent = it.text;
+          const r = document.createElement('span'); r.className = 'gh-ev-r'; r.textContent = it.repo.split('/')[1];
+          const when = document.createElement('time'); when.textContent = ago(it.at);
+          a.append(t, r, when); li.append(a); feed.append(li);
+        }
+        if (events?.error) { const li = document.createElement('li'); li.className = 'gh-empty'; li.textContent = events.error; feed.append(li); }
+      }
+      function fail(e) {
+        if (gone || !body.isConnected) return;
+        if (graph) { upd.textContent = scrub(e.message); return; } // keep showing the last good data
+        if (e.kind === 'auth' || e.kind === 'missing') { setup(scrub(e.message)); return; }
+        body.querySelector('.gh').hidden = true;
+        let box = body.querySelector('.gh-setup');
+        if (!box) { setup(''); box = body.querySelector('.gh-setup'); }
+        box.querySelector('p').textContent = scrub(e.message);
+        box.querySelector('button').textContent = e.kind === 'rate' || e.kind === 'offline' ? 'Try again' : 'Check settings';
+        box.querySelector('button').onclick = e.kind === 'rate' || e.kind === 'offline' ? () => { box.remove(); body.querySelector('.gh').hidden = false; load(true); } : () => api.connect?.();
+      }
+      async function load(force = false) {
+        refreshBtn.classList.add('spin');
+        try {
+          const token = await getToken();
+          signedIn = !!token;
+          if (!token && !d.user) { setup('See your contribution graph and recent activity.'); return; }
+          graph = token ? await signedInGraph(token, { force }) : await publicGraph(d.user, { force });
+          if (gone || !body.isConnected) return;
+          paint();
+          if (graph.error) upd.textContent = scrub(graph.error);
+        } catch (e) { fail(e); }
+        try {
+          if (who && d.showActivity !== false && wantFeed()) { events = await publicEvents(who, { force }); }
+        } catch (e) { events = { items: [], error: scrub(e.message) }; }
+        if (!gone && body.isConnected) paintFeed();
+        refreshBtn.classList.remove('spin');
+      }
+      refreshBtn.addEventListener('click', () => {
+        if (Date.now() - (w._lastManual || 0) < MIN_MANUAL_GAP) return; // be kind to GitHub's limits
+        w._lastManual = Date.now();
+        load(true);
+      });
+      const ro = new ResizeObserver(() => { if (!body.isConnected) { gone = true; ro.disconnect(); return; } draw(); paintFeed(); if (wantFeed() && !events && who) load(false); });
+      ro.observe(grid);
       const force = !!w._force; delete w._force;
-      loadContrib(d.user, force).then((got) => { if (body.isConnected) { data = got; paint(); } })
-        .catch((e) => {
-          if (!body.isConnected) return;
-          body.innerHTML = `<div class="gh-setup"><p></p><button type="button">Check username</button></div>`;
-          body.querySelector('p').textContent = e.message;
-          body.querySelector('button').addEventListener('click', () => api.connect?.());
-        });
+      load(force);
     },
     connect: {
-      title: 'Connect GitHub',
+      title: 'GitHub',
       render(box, w, { done, close }) {
         const d = w.data;
         box.innerHTML = `
-          <ol class="wcn-steps">
-            <li>Type your GitHub username, the name after <b>github.com/</b>.</li>
-            <li>Press Show. No sign-in needed: it reads your public contribution graph.</li>
-          </ol>
-          <input class="w-input wcn-input" type="text" placeholder="username" aria-label="GitHub username" spellcheck="false" autocapitalize="off">
-          <p class="wcn-hint">Private contributions count only if “Private contributions” is turned on in your GitHub profile settings.</p>
+          <label class="wcn-l"><span>Username</span><input class="w-input wcn-input" data-k="user" type="text" placeholder="username" aria-label="GitHub username" spellcheck="false" autocapitalize="off"></label>
+          <p class="wcn-hint">No sign-in needed. This shows your <b>public</b> contribution graph and recent public activity.</p>
+          <label class="wcn-l"><span>Repository shortcuts <span class="wcn-opt">optional</span></span><input class="w-input wcn-input" data-k="repos" type="text" placeholder="owner/repo, owner/repo (up to 4)" aria-label="Repository shortcuts" spellcheck="false" autocapitalize="off"></label>
+          <details class="wcn-auth">
+            <summary>Optional: signed-in counts</summary>
+            <p class="wcn-hint">A token lets BetterTab ask GitHub’s official API for exact counts on <b>your own</b> account, including private contributions if you count them in your profile settings. Create a <b>classic</b> token and tick <b>only</b> <code>read:user</code>. No repository access is needed or requested.</p>
+            <p class="wcn-hint">The token is used only to call <code>api.github.com</code>. It stays on this computer, is left out of backups, and is never shown again. You can remove it here at any time.</p>
+            <input class="w-input wcn-input" data-k="token" type="password" placeholder="Paste a token" aria-label="GitHub token" autocomplete="off" spellcheck="false">
+            <div class="wcn-actions"><span></span><button type="button" class="btn danger-ghost wcn-tkoff" hidden>Remove token</button><button type="button" class="btn ghost wcn-tkgo">Save token</button></div>
+          </details>
+          <p class="wcn-msg" role="status"></p>
           <div class="wcn-actions">
             ${d.user ? '<button type="button" class="btn danger-ghost wcn-off">Disconnect</button>' : ''}
             <span></span>
             <button type="button" class="btn ghost wcn-cancel">Cancel</button>
-            <button type="button" class="btn primary wcn-go">Show</button>
+            <button type="button" class="btn primary wcn-go">Save</button>
           </div>`;
-        const input = box.querySelector('input'), hint = box.querySelector('.wcn-hint'), go = box.querySelector('.wcn-go');
-        input.value = d.user || '';
-        setTimeout(() => input.focus(), 50);
+        const q = (k) => box.querySelector(`[data-k="${k}"]`), msg = box.querySelector('.wcn-msg'), go = box.querySelector('.wcn-go');
+        const say = (t, bad = true) => { msg.textContent = t; msg.classList.toggle('err', bad); };
+        q('user').value = d.user || '';
+        q('repos').value = (d.repos || []).join(', ');
+        getToken().then((t) => { box.querySelector('.wcn-tkoff').hidden = !t; if (t) box.querySelector('.wcn-auth summary').textContent = 'Signed-in counts: on'; });
+        setTimeout(() => q('user').focus(), 50);
+        box.querySelector('.wcn-tkgo').addEventListener('click', async () => {
+          try { const t = q('token').value.trim(); await setToken(t); q('token').value = ''; await signedInGraph(t, { force: true }); say('Token saved. Signed-in counts are on.', false); box.querySelector('.wcn-tkoff').hidden = false; }
+          catch (e) { await clearToken(); say(scrub(e.message)); }
+        });
+        box.querySelector('.wcn-tkoff').addEventListener('click', async () => { await clearToken(); try { localStorage.removeItem('ghc:graph:@viewer'); } catch { /* none */ } box.querySelector('.wcn-tkoff').hidden = true; say('Token removed. Only public data will be shown.', false); });
         const submit = async () => {
-          const name = input.value.trim().replace(/^@/, '').replace(/^https?:\/\/github\.com\//i, '').split(/[/?#]/)[0];
-          if (!/^[a-z\d](?:[a-z\d-]{0,38})$/i.test(name)) { hint.textContent = 'That doesn’t look like a GitHub username.'; hint.classList.add('err'); return; }
+          const name = q('user').value.trim().replace(/^@/, '').replace(/^https?:\/\/github\.com\//i, '').split(/[/?#]/)[0];
+          const hasToken = !!(await getToken());
+          if (!hasToken && !validUser(name)) { say('Enter your GitHub username (the name after github.com/).'); return; }
+          if (name && !validUser(name)) { say('That doesn’t look like a GitHub username.'); return; }
           go.disabled = true; go.textContent = 'Checking…';
-          try { await loadContrib(name, true); } catch (e) {
-            go.disabled = false; go.textContent = 'Show';
-            hint.textContent = e.message; hint.classList.add('err');
-            return;
-          }
-          d.user = name;
+          try { if (name && !hasToken) await publicGraph(name, { force: true }); } catch (e) { go.disabled = false; go.textContent = 'Save'; say(scrub(e.message)); return; }
+          d.user = name || d.user;
+          d.repos = parseRepos(q('repos').value);
           done();
         };
         go.addEventListener('click', submit);
-        input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
+        box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset.k !== 'token') submit(); });
         box.querySelector('.wcn-cancel').addEventListener('click', close);
-        box.querySelector('.wcn-off')?.addEventListener('click', () => { delete d.user; done(); });
+        box.querySelector('.wcn-off')?.addEventListener('click', () => { delete d.user; delete d.repos; done(); });
       },
     },
     chips: (w) => [
       { label: 'Username', get: () => w.data.showUser !== false, set: (v) => { w.data.showUser = v; } },
       { label: 'Streak', get: () => w.data.showStreak !== false, set: (v) => { w.data.showStreak = v; } },
+      { label: 'Activity', get: () => w.data.showActivity !== false, set: (v) => { w.data.showActivity = v; } },
     ],
     settings: (w) => [
       {
         actions: [
-          { label: 'Refresh now', disabled: () => !w.data.user, run: () => { w._force = true; } },
+          { label: 'Refresh now', run: () => { w._force = true; } },
           { label: 'Open profile', disabled: () => !w.data.user, run: () => { open(`https://github.com/${encodeURIComponent(w.data.user)}`, '_blank', 'noopener'); } },
         ],
       },
