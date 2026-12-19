@@ -36,6 +36,15 @@
     <button class="round-btn" id="widgetsBtn" title="Show widgets" aria-label="Show widgets" aria-pressed="true">
       <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></g></svg>
     </button>
+    <button class="round-btn" id="layoutBtn" type="button" aria-expanded="false" aria-controls="layoutPanel">Layout</button>
+    <div id="layoutPanel" class="menu layout-panel" role="group" aria-label="Widget layout" hidden>
+      <button id="layoutEdit" type="button">Edit Layout</button>
+      <button id="layoutLock" type="button">Lock layout</button>
+      <label><input type="checkbox" id="layoutSnap"> Snap to grid</label>
+      <button id="layoutOverflow" type="button" aria-expanded="false" hidden>Show widgets</button>
+      <hr>
+      <button id="layoutReset" type="button" class="danger">Reset layout</button>
+    </div>
     <button class="round-btn" id="nightBtn" title="Night mode" aria-pressed="false">
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M20.2 14.6A8.5 8.5 0 0 1 9.4 3.8a.7.7 0 0 0-.9-.9A9.9 9.9 0 1 0 21.1 15.5a.7.7 0 0 0-.9-.9Z"/></svg>
     </button>
@@ -189,7 +198,7 @@
     </div>
     <div class="as-pane" data-pane="widgets" hidden>
       <div class="as-title">Add a widget</div>
-      <p class="as-sub">Drag a widget by its top bar to move it, and right-click it for its settings.</p>
+      <p class="as-sub">Choose Layout to move widgets. Right-click a widget for its settings.</p>
       <div class="widget-cards" id="widgetCards"></div>
     </div>
   </dialog>

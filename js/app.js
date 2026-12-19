@@ -8,6 +8,7 @@ import { fetchCurrent, searchCities, currentPosition, iconSvg, describe } from '
 import { buildSettings } from './settings-ui.js';
 import { uiConfirm, uiAlert } from './ui-dialog.js';
 import { createWidgetLayer, WIDGET_TYPES, isKnownWidget } from './widgets.js';
+import { layoutKey, readLayout } from './layout.js';
 import { createSearch, ENGINES } from './search.js';
 import { flip, exit, measure, play, reducedMotion } from './motion.js';
 import { openNotes, NOTES_ICON } from './notes.js';
@@ -326,8 +327,8 @@ function migrate(st) {
     v: 2,
     activeProfile: activeIdx === 0 ? 'chill' : 'work',
     profiles: [
-      { id: 'chill', name: 'Chill', apps: chillApps },
-      { id: 'work', name: 'Work', apps: workApps },
+      { id: 'chill', name: 'Chill', apps: chillApps, widgets: old[0]?.widgets || [] },
+      { id: 'work', name: 'Work', apps: workApps, widgets: old.slice(1).flatMap((p) => p.widgets || []) },
     ],
   };
 }
@@ -489,7 +490,7 @@ function fitTopbar() {
   const fits = (lv) => {
     const left = lv.includes('tb-compact') ? smallNav : fullNav;
     const nBtn = (lv.includes('tb-no-night') ? 0 : 1) + (lv.includes('tb-no-widgets') ? 0 : 1);
-    const right = nBtn ? nBtn * btn + (nBtn - 1) * btnGap : 0;
+    const right = $('#layoutBtn').offsetWidth + nBtn * (btn + btnGap);
     if (!mini) return pad + left + room + right + pad <= W;
     const cw = lv.includes('tb-no-date') ? timeOnly : withDate;
     if (lv.includes('tb-clock-right')) return true;
@@ -584,7 +585,10 @@ async function switchMode(id, { auto = false } = {}) {
   requestAnimationFrame(() => dockStack.classList.remove('mode-out'));
   switching = false;
   await wait(250); // partway into the wallpaper blend
-  if (turn === switchTurn) document.body.classList.remove('clock-out');
+  if (turn === switchTurn) {
+    document.body.classList.remove('clock-out');
+    scheduleWidgetBounds();
+  }
 }
 
 function applyWidgetsShown() {
@@ -594,6 +598,7 @@ function applyWidgetsShown() {
   b.setAttribute('aria-pressed', String(on));
   b.title = on ? 'Hide widgets' : 'Show widgets';
   b.setAttribute('aria-label', b.title);
+  scheduleWidgetBounds();
 }
 $('#widgetsBtn').addEventListener('click', () => {
   state.settings.widgetsShown = state.settings.widgetsShown === false;
@@ -1760,12 +1765,12 @@ const SETTINGS = [
     title: 'Widgets',
     icon: ICON.widgets,
     advanced: true,
-    summary: () => (state.settings.widgetsFree ? 'Move freely' : 'Snap to grid'),
+    summary: () => (widgets.freeMode() ? 'Move freely' : 'Snap to grid'),
     items: [
       {
-        type: 'toggle', key: 'widgetsFree', label: 'Move widgets freely',
-        hint: () => (state.settings.widgetsFree ? 'Widgets stay exactly where you drop them' : 'Widgets snap to an invisible grid that shows while you move them'),
-        onChange: () => widgets.render(),
+        type: 'toggle', label: 'Move widgets freely',
+        get: () => widgets.freeMode(), set: (value) => widgets.setFree(value).then(() => settingsUI.refresh()),
+        off: () => widgets.locked(),
       },
     ],
   },
@@ -2038,6 +2043,10 @@ function checkBackup(data) {
   if (st.settings != null && !obj(st.settings)) throw new Error('bad settings');
   if (!st.profiles.some((p) => p.id === st.activeProfile)) st.activeProfile = st.profiles[0].id;
   const out = { state: st };
+  for (const p of st.profiles) {
+    const key = layoutKey(p.id);
+    out[key] = readLayout(data[key]);
+  }
   if (obj(data.notes) && Array.isArray(data.notes.list)) {
     out.notes = { ...data.notes, list: data.notes.list.filter((n) => obj(n) && typeof n.id === 'string') };
   }
@@ -2195,6 +2204,7 @@ function tuneUnsavedWallClock() {
 function applyClockTop(v = currentClockTop()) {
   const root = document.documentElement.style;
   const iw = wallBg.naturalWidth, ih = wallBg.naturalHeight, W = innerWidth, H = innerHeight;
+  scheduleWidgetBounds();
   if (!iw || !ih) { root.setProperty('--clock-top', v + 'vh'); root.removeProperty('--wall-h'); return; }
   const dh = ih * Math.max(W / iw, H / ih);   // the picture's height on screen (object-fit: cover)
   const y = (H - dh) * 0.42;                   // how far it's shifted up (object-position: 50% 42%)
@@ -2814,14 +2824,6 @@ async function renderContinue() {
   setTimeout(updateContinueEdges, 450); // after the cards' entrance animation
 }
 
-function dockTopWithoutWatch() {
-  if (continueEl.hidden) return dockStack.getBoundingClientRect().top;
-  continueEl.hidden = true;
-  const top = dockStack.getBoundingClientRect().top;
-  continueEl.hidden = false;
-  return top;
-}
-
 // Would the widgets still fit with Keep watching showing? Measured by showing a stand-in card for
 // a moment (and putting things back) in the same frame, so nothing flashes on screen.
 function roomForWatch() {
@@ -2933,14 +2935,23 @@ function applySearchOn() {
 /* ============================ widgets ============================ */
 
 const widgetLayer = $('#widgetLayer');
-// Edge stacks stop just above the bar and the Keep watching cards.
+// Clock glyphs and the dock can change size independently of the viewport.
 function updateWidgetBounds() {
   const top = dockStack.getBoundingClientRect().top;
   widgetLayer.style.setProperty('--w-bottom', Math.max(120, innerHeight - top + 14) + 'px');
-  if (state) widgets.render(); // the grid ends just above the bar
+  if (state) widgets.render();
 }
-addEventListener('resize', updateWidgetBounds);
-new ResizeObserver(updateWidgetBounds).observe(dockStack);
+let widgetBoundsFrame;
+function scheduleWidgetBounds() {
+  if (widgetBoundsFrame) return;
+  widgetBoundsFrame = requestAnimationFrame(() => {
+    widgetBoundsFrame = null;
+    updateWidgetBounds();
+  });
+}
+addEventListener('resize', scheduleWidgetBounds);
+const widgetBoundsObserver = new ResizeObserver(scheduleWidgetBounds);
+for (const el of [dockStack, searchEl, clockEl, $('#date')]) widgetBoundsObserver.observe(el);
 // Opening a tab: the widgets are placed once, with everything around them ready, then fade in.
 let widgetsShown = false;
 function showWidgetsFirst() {
@@ -2950,11 +2961,18 @@ function showWidgetsFirst() {
   requestAnimationFrame(() => {
     widgetLayer.classList.add('w-enter');
     widgetLayer.classList.remove('w-hold');
+    scheduleWidgetBounds();
     setTimeout(() => widgetLayer.classList.remove('w-enter'), 600);
   });
 }
 const widgets = createWidgetLayer({
   layer: widgetLayer,
+  toolbar: {
+    button: $('#layoutBtn'), panel: $('#layoutPanel'), edit: $('#layoutEdit'),
+    lock: $('#layoutLock'), snap: $('#layoutSnap'), reset: $('#layoutReset'),
+    overflowButton: $('#layoutOverflow'),
+  },
+  getMode: () => state?.activeProfile,
   getList: () => (profile().widgets = profile().widgets || []),
   save,
   getSettings: () => state.settings,
@@ -2964,19 +2982,15 @@ const widgets = createWidgetLayer({
     others: () => (modesOn() ? state.profiles.filter((p) => p.id !== state.activeProfile).map((p) => ({ id: p.id, name: p.name })) : []),
     listOf: (id) => { const p = state.profiles.find((x) => x.id === id); return p ? (p.widgets = p.widgets || []) : null; },
   },
-  // Imaginary rounded rectangle: under the mode switcher, above the Keep watching cards and bar.
-  // Left and right edges line up with the mode switcher and the night button.
-  // { noWatch: true } measures as if Keep watching were off (hidden for a moment in the same
-  // frame, so nothing flashes): the widget limit never counts its space.
-  getBounds: ({ noWatch = false } = {}) => {
-    const topEl = $('#profiles').hidden ? $('#nightBtn') : $('#profiles');
-    const right = $('#nightBtn').getBoundingClientRect().right || innerWidth - 16;
-    const left = $('#profiles').hidden ? innerWidth - right : $('#profiles').getBoundingClientRect().left;
+  // Leave room for the top controls and dock. Clock and search have their own exclusion zones.
+  getBounds: () => {
+    const bar = $('#layoutBtn').getBoundingClientRect();
+    const mode = $('#profiles').getBoundingClientRect();
     return {
-      left,
-      right,
-      top: topEl.getBoundingClientRect().bottom + 14,
-      bottom: (noWatch ? dockTopWithoutWatch() : dockStack.getBoundingClientRect().top) - 14,
+      left: bar.height ? 26 : 16,
+      right: innerWidth - (bar.height ? 26 : 16),
+      top: Math.max(bar.bottom, mode.bottom) + 12,
+      bottom: dockStack.getBoundingClientRect().top - 14,
     };
   },
 });
@@ -2984,23 +2998,20 @@ const widgets = createWidgetLayer({
 /* ============================ boot ============================ */
 
 // Look again when you come back to the tab (e.g. after opening Gmail).
-document.addEventListener('visibilitychange', () => { if (!document.hidden && state) addGoogleFolder(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !state) return;
+  scheduleWidgetBounds();
+  addGoogleFolder();
+});
 // The first time Gmail accounts are found on this browser, a "Gmail accounts" widget is added
 // for them (once; remove it and it stays gone, and it's always in + → Widgets).
 // A fresh install gets Work's starter widgets once; after that, what you remove stays removed.
 function seedDefaultWidgets() {
-  if (!state.freshSeed) return;
+  if (!state.freshSeed) return false;
+  const work = state.profiles.find((p) => p.id === 'work');
+  widgets.seed(work.widgets ??= []);
   delete state.freshSeed;
-  setTimeout(() => {
-    if (state.activeProfile !== 'work') return;
-    // Left column: world clocks, then tasks. Right column: GitHub, then the timer. The clock stays clear.
-    widgets.add('worldclock', { side: 'left', row: 0 });
-    widgets.add('todo', { side: 'left', row: 2 });
-    widgets.add('github', { side: 'right', row: 0 });
-    widgets.add('pomodoro', { side: 'right', row: 2 });
-    save();
-  }, 450);
-  save();
+  return true;
 }
 
 async function addGoogleFolder() {
@@ -3124,7 +3135,9 @@ async function boot() {
       loadClock(state);
     }
   }
-  if (state !== got.state || firstNotes) await store.set({ state });
+  const seeded = seedDefaultWidgets();
+  if (state !== got.state || firstNotes || seeded) await store.set({ state });
+  await widgets.loadLayouts(state.profiles.map((p) => p.id));
   // Load every mode's icons before widgets draw, so app folders show real icons, not letters.
   await loadIcons(state.profiles.flatMap((p) => p.apps));
   document.body.dataset.mode = state.activeProfile;
@@ -3142,7 +3155,6 @@ async function boot() {
   // The widgets' area ends above the bar and Keep watching: lay them out once those are drawn.
   await renderContinue().catch(() => {});
   showWidgetsFirst();
-  seedDefaultWidgets();
   refreshWeather();
   addGoogleFolder();
   setTimeout(showClockFirst, 1500); // a wallpaper that never loads still gets its clock
