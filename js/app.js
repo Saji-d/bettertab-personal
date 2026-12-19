@@ -1531,7 +1531,7 @@ async function renderAccessRows(el) {
     const h = document.createElement('div'); h.className = 's-note'; h.textContent = (on ? 'Allowed. ' : 'Not allowed. ') + a.why;
     label.append(t, h);
     const b = document.createElement('button');
-    b.type = 'button'; b.className = 'btn sm ' + (on ? 'danger-ghost' : 'ghost'); b.textContent = on ? 'Revoke' : 'Allow';
+    b.type = 'button'; b.className = 'btn sm ' + (on ? 'danger-ghost' : 'ghost'); b.textContent = on ? 'Revoke' : 'Allow'; b.setAttribute('aria-label', `${on ? 'Revoke' : 'Allow'} ${a.label}`);
     b.addEventListener('click', async () => {
       if (on) { await revokeOrigins(a.origins()); if (a.setting) { state.settings[a.setting] = false; save(); applyAllSettings(); } }
       else { const ok = await requestOrigins(a.origins(), a.extra || []); if (ok && a.setting) { state.settings[a.setting] = true; save(); applyAllSettings(); } }
