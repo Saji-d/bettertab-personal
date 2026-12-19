@@ -24,7 +24,8 @@ Kept as required: `storage`, `unlimitedStorage` (wallpapers and depth results ar
 |---|---|---|---|
 | Weather | `api.open-meteo.com`, `geocoding-api.open-meteo.com` | coordinates or the city you typed | off |
 | GitHub widget | `github.com/users/<name>/contributions`, `api.github.com/users/<name>/events/public` | the username you entered | only after you add the widget and a username |
-| GitHub signed-in counts | `api.github.com/graphql` | your token, in an `Authorization` header | off |
+| GitHub signed-in counts and work items | `api.github.com/graphql`, `api.github.com/search/issues` | your token in an `Authorization` header, and the signed-in username in an issue or PR search | off |
+| Optional Google Calendar | Google sign-in through `chrome.identity`; `www.googleapis.com/calendar/v3/calendars/primary/events` | the OAuth access token in an `Authorization` header and a time filter | off; requires your own client ID and an explicit request |
 | Update notice | `api.github.com/repos/rahul-codes-insta/better-tab/releases/latest` | nothing about you | **off** |
 | Icon lookup online | the site you add, `itunes.apple.com`, `www.google.com/s2/favicons`, `cdn.brandfetch.io` (only with your own client ID) | the site address or app name | **off** (bundled icons, the browser's own favicon, or a letter tile) |
 | Gmail accounts widget | `mail.google.com/mail/u/N/feed/atom` | your Google cookies, to Google only | off until you press Refresh and allow it |
@@ -38,7 +39,8 @@ There is no analytics, telemetry or crash reporting, and nothing about browsing,
 
 - GitHub token: stored under `ghauth:token` in `chrome.storage.local`. Backups drop `ghauth:`, `pinterest:`, `gitlab:`, `jira:`, `gacc:` and `upd:` keys. It is sent only to `api.github.com`, never put in a URL, rendered, or logged (`scrub()` removes token-shaped text from messages).
 - Storage is browser local storage on this computer. It is not a vault: do not keep passwords in notes.
-- Asked-for scopes: none for public data; a classic `read:user` token only if you want signed-in counts. The setup dialog says so before you paste anything.
+- GitHub public data needs no token. Signed-in graph and search results are cached only in memory. The REST search returns results for repositories the token has permission to read.
+- Google Calendar requests the existing optional `identity` permission and access to `www.googleapis.com` only when you click Read upcoming events in a configured extension. Its single OAuth scope is `calendar.events.readonly`. Chrome manages the OAuth token. Imported events stay in memory for the current new-tab page. Manual meetings, palette history, favorites and Focus settings are stored locally.
 
 ## Search and AI sites
 

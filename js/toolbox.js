@@ -287,7 +287,7 @@ function button(text, className, click) {
   return node;
 }
 
-export function render(container, { tool = 'json', input = '' } = {}) {
+export function render(container, { tool = 'json', input = '', operation } = {}) {
   close(container);
   const root = el('section', 'btf-panel btf-toolbox');
   const heading = el('h2', null, 'Developer toolbox');
@@ -297,7 +297,7 @@ export function render(container, { tool = 'json', input = '' } = {}) {
   const body = el('div', 'btf-stack');
   root.append(heading, nav, body);
   container.append(root);
-  const drafts = new Map([[tool, { input }]]);
+  const drafts = new Map([[tool, { input, choice: operation }]]);
   let active;
   let readDraft;
   for (const [id, label] of TOOLS) {

@@ -36,25 +36,41 @@ export function parseRepos(text) {
 export const scrub = (text) => String(text ?? '').replace(/\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g, '[token]').replace(/Bearer\s+\S+/gi, 'Bearer [token]');
 
 export function rateLimitOf(res) {
-  const left = Number(res.headers.get('x-ratelimit-remaining'));
+  const rawLeft = res.headers.get('x-ratelimit-remaining');
+  const left = rawLeft == null ? NaN : Number(rawLeft);
   const reset = Number(res.headers.get('x-ratelimit-reset')) * 1000;
   return { left: Number.isFinite(left) ? left : null, resetAt: Number.isFinite(reset) ? reset : 0 };
 }
+const rateKey = (path, token) => 'ghc:rate:' + (!token ? 'public' : path.startsWith('/search/') ? 'search' : 'signed');
+
 async function api(path, { token = '', method = 'GET', body } = {}) {
+  const key = rateKey(path, token);
+  const rateError = (resetAt) => new GitHubError(
+    `GitHub’s request limit is reached. Try again after ${new Date(resetAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`,
+    { kind: 'rate', resetAt },
+  );
+  let blockedUntil;
+  try { blockedUntil = Number(localStorage.getItem(key)); } catch { /* no cache */ }
+  if (blockedUntil > Date.now()) throw rateError(blockedUntil);
   const headers = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body) headers['Content-Type'] = 'application/json';
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 12000);
   let res;
-  try { res = await fetch('https://api.github.com' + path, { method, headers, body, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal: ctrl.signal }); }
+  try { res = await fetch('https://api.github.com' + path, { method, headers, body, credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer', signal: ctrl.signal }); }
   catch { throw new GitHubError('Couldn’t reach GitHub. You may be offline.', { kind: 'offline' }); }
   finally { clearTimeout(t); }
   const rl = rateLimitOf(res);
   if (res.status === 401) throw new GitHubError('GitHub didn’t accept that token. It may have expired or been revoked.', { kind: 'auth' });
-  if ((res.status === 403 || res.status === 429) && (rl.left === 0 || res.headers.get('retry-after'))) {
-    const at = rl.resetAt || Date.now() + (Number(res.headers.get('retry-after')) || 60) * 1000;
-    throw new GitHubError(`GitHub’s request limit is reached. Try again after ${new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`, { kind: 'rate', resetAt: at });
+  const retry = Number(res.headers.get('retry-after'));
+  if (res.status === 429 || (res.status === 403 && (rl.left === 0 || retry))) {
+    const at = Math.max(rl.left === 0 ? rl.resetAt : 0, Date.now() + (retry || 60) * 1000);
+    try { localStorage.setItem(key, String(at)); } catch { /* no cache */ }
+    throw rateError(at);
+  }
+  if (rl.left === 0 && rl.resetAt > Date.now()) {
+    try { localStorage.setItem(key, String(rl.resetAt)); } catch { /* no cache */ }
   }
   if (res.status === 404) throw new GitHubError('No GitHub user with that name.', { kind: 'missing' });
   if (!res.ok) throw new GitHubError(`GitHub answered ${res.status}.`);
@@ -79,9 +95,13 @@ export async function getToken() { try { return String((await store.get(TOKEN_KE
 export async function setToken(t) {
   const v = String(t || '').trim();
   if (!/^[A-Za-z0-9_]{20,255}$/.test(v)) throw new GitHubError('That doesn’t look like a GitHub token.');
+  const graph = await signedInGraph(v, { force: true });
+  if (graph.error) throw new GitHubError(graph.error);
   await store.set({ [TOKEN_KEY]: v });
+  clearSignedCache();
+  signedGraph = { token: v, result: graph };
 }
-export const clearToken = () => store.remove(TOKEN_KEY);
+export const clearToken = () => { clearSignedCache(); return store.remove(TOKEN_KEY); };
 
 /* ---------- public graph (no sign-in) ---------- */
 export async function publicGraph(user, { force = false } = {}) {
@@ -112,8 +132,9 @@ export function daysFromCalendar(cal) {
   const max = flat.reduce((m, d) => Math.max(m, d.contributionCount | 0), 0);
   return flat.map((d) => ({ date: d.date, count: d.contributionCount | 0, level: levelFor(d.contributionCount | 0, max) })).sort((a, b) => (a.date < b.date ? -1 : 1));
 }
+let signedGraph;
 export async function signedInGraph(token, { force = false } = {}) {
-  const hit = readCache('graph', '@viewer');
+  const hit = signedGraph?.token === token ? signedGraph.result : null;
   if (!force && fresh(hit, GRAPH_TTL)) return hit;
   try {
     const q = '{ viewer { login contributionsCollection { contributionCalendar { totalContributions weeks { contributionDays { date contributionCount } } } } } }';
@@ -121,7 +142,9 @@ export async function signedInGraph(token, { force = false } = {}) {
     const v = j?.data?.viewer;
     if (!v) throw new GitHubError('GitHub didn’t return contribution data for that token.');
     const cal = v.contributionsCollection.contributionCalendar;
-    return writeCache('graph', '@viewer', { user: v.login, days: daysFromCalendar(cal), total: cal.totalContributions | 0, source: 'signed-in' });
+    const result = { user: v.login, days: daysFromCalendar(cal), total: cal.totalContributions | 0, source: 'signed-in', at: Date.now() };
+    signedGraph = { token, result };
+    return result;
   } catch (e) { if (hit && e.kind !== 'auth') return { ...hit, offline: e.kind === 'offline', error: e.message }; throw e; }
 }
 
@@ -149,20 +172,101 @@ export function mapEvent(e) {
 }
 export async function publicEvents(user, { force = false } = {}) {
   const hit = readCache('events', user);
-  if (!force && fresh(hit, EVENTS_TTL)) return hit;
+  if (!force && fresh(hit, EVENTS_TTL) && Array.isArray(hit.commits)) return hit;
   try {
     const list = await api(`/users/${encodeURIComponent(user)}/events/public?per_page=30`);
     const items = (Array.isArray(list) ? list : []).map(mapEvent).filter(Boolean).slice(0, 12);
-    return writeCache('events', user, { user, items });
+    const commits = (Array.isArray(list) ? list : []).map(mapPublicPush).filter(Boolean).slice(0, 8);
+    return writeCache('events', user, { user, items, commits });
   } catch (e) { if (hit) return { ...hit, error: e.message, offline: e.kind === 'offline' }; throw e; }
 }
 
+export function mapPublicPush(event) {
+  if (event?.type !== 'PushEvent') return null;
+  const item = mapEvent(event);
+  if (!item) return null;
+  const { head, ref } = event.payload || {};
+  const commit = /^[a-f0-9]{40}$/i.test(head || '') ? head : null;
+  const branch = typeof ref === 'string' && ref.startsWith('refs/heads/') ? ref.slice(11) : '';
+  return {
+    ...item,
+    text: commit ? `Commit ${commit.slice(0, 7)}` : item.text,
+    branch,
+    url: commit ? `${item.url}/commit/${commit}` : item.url,
+  };
+}
+
+export function signedQuery(kind, user) {
+  if (!validUser(user)) return null;
+  if (kind === 'pulls') return `is:open is:pr author:${user}`;
+  if (kind === 'issues') return `is:open is:issue assignee:${user}`;
+  return null;
+}
+
+export function mapSignedResult(item) {
+  const match = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(pull|issues)\/(\d+)$/.exec(item?.html_url || '');
+  if (!match || !validRepo(match[1]) || typeof item.title !== 'string') return null;
+  return { url: item.html_url, title: item.title, repo: match[1], number: Number(match[3]) };
+}
+
+let signedToken = '';
+const signedSections = new Map();
+function clearSignedCache() {
+  signedToken = '';
+  signedGraph = undefined;
+  signedSections.clear();
+  try { localStorage.removeItem('ghc:graph:@viewer'); } catch { /* preview or unavailable storage */ }
+}
+
+export async function signedActivity(token, user, kind, { force = false } = {}) {
+  const query = signedQuery(kind, user);
+  if (!token || !query) throw new GitHubError('Connect GitHub to view this section.', { kind: 'auth' });
+  if (signedToken !== token) { signedSections.clear(); signedToken = token; }
+  const key = kind + ':' + user.toLowerCase();
+  const current = signedSections.get(key);
+  const hit = current?.hit;
+  if (current?.pending) return current.pending;
+  if (fresh(hit, force ? MIN_MANUAL_GAP : EVENTS_TTL)) return hit;
+  const entry = { hit };
+  const params = new URLSearchParams({ q: query, per_page: '5', sort: 'updated', order: 'desc' });
+  entry.pending = api('/search/issues?' + params, { token }).then((data) => {
+    entry.hit = {
+      items: (data.items || []).map(mapSignedResult).filter(Boolean),
+      total: data.total_count,
+      incomplete: data.incomplete_results,
+      at: Date.now(),
+    };
+    return entry.hit;
+  }).catch((error) => {
+    if (hit && error.kind !== 'auth') return { ...hit, error: error.message };
+    throw error;
+  }).finally(() => { entry.pending = null; });
+  signedSections.set(key, entry);
+  return entry.pending;
+}
+
 /* ---------- small helpers for drawing ---------- */
-export function streakOf(days) {
+export function streakOf(days, now = Date.now()) {
   let i = days.length - 1;
-  if (i >= 0 && !days[i].level) i--; // today can still be empty
-  let n = 0;
-  for (; i >= 0 && days[i].level; i--) n++;
+  if (i < 0) return 0;
+  const today = Math.floor(now / 86400000) * 86400000;
+  if (days[i].date) {
+    while (i >= 0 && Date.parse(days[i].date + 'T00:00:00Z') > today) i--;
+    if (i < 0) return 0;
+    const latest = Date.parse(days[i].date + 'T00:00:00Z');
+    if (latest < today - 86400000) return 0;
+    if (!days[i].level && latest === today) {
+      i--;
+      if (i < 0 || Date.parse(days[i].date + 'T00:00:00Z') !== today - 86400000) return 0;
+    }
+  } else if (!days[i].level) i--; // date-free input used by legacy callers
+  let n = 0, previous;
+  for (; i >= 0 && days[i].level; i--) {
+    const next = Date.parse(days[i].date + 'T00:00:00Z');
+    if (Number.isFinite(previous) && previous - next !== 86400000) break;
+    previous = next;
+    n++;
+  }
   return n;
 }
 export function ago(ms, now = Date.now()) {

@@ -9,7 +9,7 @@ import {
 import { fetchCurrent, searchCities, currentPosition, iconSvg, describe } from './weather.js';
 import { buildSettings } from './settings-ui.js';
 import { uiConfirm, uiAlert } from './ui-dialog.js';
-import { createWidgetLayer, WIDGET_TYPES, isKnownWidget } from './widgets.js';
+import { createWidgetLayer, WIDGET_TYPES, isKnownWidget, loadFeatureStyles } from './widgets.js';
 import { layoutKey, readLayout } from './layout.js';
 import { createSearch, ENGINES } from './search.js';
 import { flip, exit, measure, play, reducedMotion } from './motion.js';
@@ -21,7 +21,8 @@ import { localIconFor, localIcon } from './local-icons.js';
 import { requestOrigins, hasOrigins, revokeOrigins, FEATURE_ORIGINS } from './perms.js';
 import { checkForUpdate, dismissUpdate, currentVersion, REPO } from './updates.js';
 import { canUpdateInPlace, installUpdate, forgetFolder, folderName, JUST_UPDATED } from './updater.js';
-import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './palette.js';
+import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './clock-colors.js';
+import { FOCUS_ID, FOCUS_WALLPAPER, focusApps } from './focus.js';
 
 // Built-in Notes app: a tile like any other, opening the notes overlay (newtab.html#notes).
 const NOTES_URL = new URL('newtab.html#notes', location.href).href;
@@ -52,6 +53,8 @@ const DEFAULT_SETTINGS = {
   watchNetflix: false,     // Keep watching: Netflix
   watchHotstar: false,     // Keep watching: JioHotstar
   modesOn: true,           // false = one mode: no Chill/Work switcher
+  focusEnabled: false,
+  paletteShortcut: 'Alt+K',
   splitModes: false,       // "Separate setups": Chill and Work keep their own settings
   updateInPlace: false,    // never let an upstream release overwrite this folder unless you switch this on
   updateCheck: false,      // personal fork: no upstream update checks unless you switch this on
@@ -130,7 +133,7 @@ function loadClock(st = state) {
 }
 
 // Settings that always stay the same in both modes, even with separate setups.
-const SHARED_KEYS = ['displayName', 'autoMode', 'autoStart', 'autoEnd', 'onlineIcons', 'updateInPlace', 'widgetDefaultLook', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'searchHints', 'modesOn', 'splitModes', 'showAdvanced', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck'];
+const SHARED_KEYS = ['focusEnabled', 'paletteShortcut', 'displayName', 'autoMode', 'autoStart', 'autoEnd', 'onlineIcons', 'updateInPlace', 'widgetDefaultLook', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'searchHints', 'modesOn', 'splitModes', 'showAdvanced', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck'];
 
 /**
  * Bring stored state up to date and line it up with the active mode:
@@ -225,7 +228,8 @@ function swapSettings(st, from, to) {
 function setSplitModes(on) {
   state.settings.splitModes = on;
   if (on) {
-    for (const p of state.profiles) state.modeSettings[p.id] = { ...state.settings };
+    const shared = state.activeProfile === FOCUS_ID ? state.modeSettings[state.focusReturn] : state.settings;
+    for (const p of state.profiles) if (p.id !== FOCUS_ID) state.modeSettings[p.id] = { ...(shared || DEFAULT_SETTINGS) };
     state.settingsMode = state.activeProfile;
   }
   save();
@@ -430,13 +434,58 @@ function moveThumb(animate = true) {
 const modesOn = () => state.settings.modesOn !== false;
 // Per-mode switches: the search bar and Keep watching can be hidden in one mode and shown in another.
 const searchShown = () => profile().showSearch !== false;
-const watchShown = () => profile().showWatch !== false;
+const watchShown = () => !inFocus() && profile().showWatch !== false;
+
+const visibleModes = () => state.profiles.filter((p) => p.id !== FOCUS_ID || state.settings.focusEnabled);
+const inFocus = () => state.activeProfile === FOCUS_ID;
+const focusReturn = () => state.profiles.some((p) => p.id !== FOCUS_ID && p.id === state.focusReturn)
+  ? state.focusReturn : state.profiles.find((p) => p.id !== FOCUS_ID)?.id;
+
+function syncFocus() {
+  if (inFocus()) loadFeatureStyles();
+  document.body.classList.toggle('focus-mode', inFocus());
+  $('#focusExit').hidden = !inFocus();
+  $('#widgetLibrary').dataset.mode = profile().name;
+}
+$('#focusExit').addEventListener('click', () => switchMode(focusReturn()));
+
+async function setFocusEnabled(on) {
+  if (switching) return;
+  if (!on && inFocus()) await switchMode(focusReturn());
+  state.settings.focusEnabled = on;
+  if (on && !state.profiles.some((p) => p.id === FOCUS_ID)) {
+    const work = state.profiles.find((p) => p.id === 'work') || profile();
+    const apps = focusApps(work.apps);
+    await loadIcons(apps);
+    const icons = {};
+    const copies = apps.map((app) => {
+      const id = uid();
+      const stored = iconCache.get(app.id);
+      if (stored) icons['icon:' + id] = stored;
+      return { ...app, id };
+    });
+    if (Object.keys(icons).length) await store.set(icons);
+    state.profiles.push({
+      id: FOCUS_ID, name: 'Focus', wallpaper: FOCUS_WALLPAPER, showSearch: true, showWatch: false,
+      apps: copies,
+      widgets: [widgets.make('focus-task', { side: 'center' }, 'focus_task')],
+    });
+    state.modeSettings[FOCUS_ID] = {
+      ...state.settings, motion: 'off', minimal: false, parallax: false, widgetsShown: true, weatherOn: false,
+      wallRotate: 'off', wallAnimated: false,
+    };
+    await Promise.all([widgets.loadLayouts([FOCUS_ID]), loadFeatureStyles()]);
+  }
+  save();
+  renderProfiles();
+  settingsUI.refresh();
+}
 
 function renderProfiles() {
   const nav = $('#profiles');
   nav.hidden = !modesOn();
   nav.innerHTML = '<span class="pill-thumb" aria-hidden="true"></span>';
-  for (const p of state.profiles) {
+  for (const p of visibleModes()) {
     const b = document.createElement('button');
     b.innerHTML = (modeMeta(p.id)?.icon || EXTRA_MODE_ICON) + '<span></span>';
     b.querySelector('span').textContent = p.name;
@@ -531,7 +580,7 @@ function glideDockWidth(fromW) {
 }
 // Time-based switching: a manual click wins until the schedule would change anyway.
 function autoTarget() {
-  if (!state.settings.autoMode) return null;
+  if (!state.settings.autoMode || inFocus()) return null;
   const sch = scheduledMode(new Date(), { start: state.settings.autoStart, end: state.settings.autoEnd });
   const ov = state.autoOverride;
   if (ov && Date.now() < ov.until) return null;
@@ -544,7 +593,7 @@ function autoCheck() {
 }
 
 async function switchMode(id, { auto = false } = {}) {
-  if (id === state.activeProfile || switching) return;
+  if (!id || id === state.activeProfile || switching || (id === FOCUS_ID && !state.settings.focusEnabled)) return;
   if (!auto && state.settings.autoMode) {
     const sch = scheduledMode(new Date(), { start: state.settings.autoStart, end: state.settings.autoEnd });
     if (sch.mode !== id) state.autoOverride = { until: sch.until.getTime() }; // you chose this: the schedule waits
@@ -555,9 +604,15 @@ async function switchMode(id, { auto = false } = {}) {
   const prev = state.activeProfile;
   stashClock();
   state.activeProfile = id;
-  if (state.settings.splitModes) swapSettings(state, prev, id);
+  if (id === FOCUS_ID) state.focusReturn = prev;
+  if (prev === FOCUS_ID && !state.settings.splitModes && id !== state.focusReturn && state.modeSettings[state.focusReturn]) {
+    state.modeSettings[id] = { ...state.modeSettings[state.focusReturn] };
+  }
+  const separate = state.settings.splitModes || prev === FOCUS_ID || id === FOCUS_ID;
+  if (separate) swapSettings(state, prev, id);
   loadClock();
   document.body.dataset.mode = id;
+  syncFocus();
   for (const b of $('#profiles').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.mode === id));
   moveThumb(true);
   save();
@@ -571,7 +626,7 @@ async function switchMode(id, { auto = false } = {}) {
   await wait(220);
   lastMinute = '';
   applyTypeStyle();
-  if (state.settings.splitModes) applyAllSettings();
+  if (separate) applyAllSettings();
   applySearchOn();
   let shown;
   const wallShown = new Promise((r) => { shown = r; });
@@ -715,7 +770,7 @@ function needsIcon(app) {
 
 // Ids of apps kept in a folder widget in this mode: they're shown there, not on the bar.
 // App folders hold shortcuts: every app stays on the bar.
-const barApps = () => profile().apps;
+const barApps = () => inFocus() ? focusApps(profile().apps) : profile().apps;
 
 async function renderDock() {
   const apps = barApps();
@@ -1573,6 +1628,64 @@ function renderEndpoints(el) {
 }
 
 // ---- The settings, by section. Add new settings here. ----
+const PALETTE_SHORTCUTS = ['Alt+K', 'Alt+J', 'Alt+Shift+K'];
+const paletteShortcut = () => PALETTE_SHORTCUTS.includes(state.settings.paletteShortcut)
+  ? state.settings.paletteShortcut : PALETTE_SHORTCUTS[0];
+const paletteError = () => uiAlert({ title: 'Action unavailable', message: 'Try opening the command again.' });
+
+async function paletteToolbox(options) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'btf-panel btf-dialog btf-tool-dialog';
+  dialog.setAttribute('aria-label', 'Developer toolbox');
+  dialog.innerHTML = '<header class="btf-dialog-head"><h2>Developer toolbox</h2><button type="button">Close</button></header><div></div>';
+  dialog.querySelector('button').onclick = () => dialog.close();
+  let panel;
+  dialog.addEventListener('close', () => { panel?.close(); dialog.remove(); }, { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+  try {
+    const { render } = await import('./toolbox.js');
+    if (dialog.open) panel = render(dialog.lastElementChild, options);
+  } catch { dialog.close(); paletteError(); }
+}
+
+async function showPalette() {
+  if (!state || document.querySelector('dialog[open]:not(#settingsDialog)')) return;
+  try {
+    const [{ openPalette }] = await Promise.all([import('./palette.js'), loadFeatureStyles()]);
+    await openPalette({
+      shortcut: paletteShortcut(),
+      apps: () => barApps().map((app) => ({ ...app, iconSrc: iconSrc(app) })),
+      openNotes,
+      engine: () => tabEngine || state.settings.searchEngine,
+      toolbox: paletteToolbox,
+      onError: paletteError,
+      commands: () => [
+        ['settings', 'Open Settings', openSettings],
+        ...(modesOn() ? visibleModes().map((p) => ['mode-' + p.id, 'Switch to ' + p.name, () => switchMode(p.id)]) : []),
+        ...(inFocus() ? [['focus-exit', 'Exit Focus', () => switchMode(focusReturn())]] : []),
+        ['library', 'Open Widget library', () => widgets.openLibrary(profile().name)],
+        ['layout-edit', 'Toggle layout editing', widgets.editLayout],
+        ['layout-lock', widgets.locked() ? 'Unlock layout' : 'Lock layout', widgets.toggleLock],
+        ...Object.entries(WIDGET_TYPES).map(([id, type]) => {
+          const on = widgets.enabled(id);
+          return ['widget-' + id, (on ? 'Disable ' : 'Enable ') + type.name, () => widgets.setEnabled(id, !on)];
+        }),
+      ],
+    });
+  } catch { paletteError(); }
+}
+
+document.addEventListener('keydown', (event) => {
+  if (!state || event.repeat || event.isComposing || !event.altKey || event.ctrlKey || event.metaKey) return;
+  const shortcut = 'Alt+' + (event.shiftKey ? 'Shift+' : '') + event.code.replace(/^Key/, '');
+  if (shortcut !== paletteShortcut()) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  if (document.querySelector('.btf-palette[open]')) document.querySelector('.btf-palette[open]').close();
+  else showPalette();
+}, true);
+
 const SETTINGS = [
   {
     id: 'appearance',
@@ -1772,14 +1885,26 @@ const SETTINGS = [
     ],
   },
   {
+    id: 'command-palette', title: 'Command palette', icon: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M7.5 10l3 2.5-3 2.5M13 15h3.5"/></svg>',
+    summary: () => paletteShortcut(),
+    items: [
+      {
+        type: 'segment', key: 'paletteShortcut', label: 'Shortcut',
+        options: PALETTE_SHORTCUTS.map((value) => ({ value, label: value })),
+        onChange: () => searchUI.refresh(),
+      },
+      { type: 'buttons', buttons: [{ label: 'Open command palette', onClick: () => showPalette() }] },
+    ],
+  },
+  {
     id: 'widgets',
     title: 'Widgets',
     icon: ICON.widgets,
-    advanced: true,
     summary: () => (widgets.freeMode() ? 'Move freely' : 'Snap to grid'),
     items: [
+      { type: 'buttons', buttons: [{ label: 'Widget library', onClick: () => widgets.openLibrary(profile().name) }] },
       {
-        type: 'toggle', label: 'Move widgets freely',
+        type: 'toggle', label: 'Move widgets freely', advanced: true,
         get: () => widgets.freeMode(), set: (value) => widgets.setFree(value).then(() => settingsUI.refresh()),
         off: () => widgets.locked(),
       },
@@ -1849,7 +1974,7 @@ const SETTINGS = [
     icon: ICON.modes,
     summary: () => {
       if (!modesOn()) return 'One mode';
-      const n = state.profiles.length;
+      const n = visibleModes().length;
       return `${n} modes · ${state.settings.splitModes ? 'separate setups' : 'shared setup'}`;
     },
     items: [
@@ -1857,6 +1982,11 @@ const SETTINGS = [
         type: 'toggle', key: 'modesOn', label: 'Mode switcher',
         hint: () => (modesOn() ? 'Switch between Chill, Work and any extra modes from the top left' : `Off: one mode, using your ${profile().name} apps and wallpaper`),
         onChange: () => { renderProfiles(); syncAdvanced(); renderContinue(); applyWallpaper(); },
+      },
+      {
+        type: 'toggle', label: 'Focus mode', when: modesOn,
+        hint: 'A quiet wallpaper, work shortcuts and a task timer.',
+        get: () => !!state.settings.focusEnabled, set: (v) => setFocusEnabled(v),
       },
       {
         type: 'custom', advanced: true, when: modesOn,
@@ -2166,7 +2296,7 @@ function renderModeList() {
   const box = $('#modeList');
   if (!box) return;
   box.innerHTML = '';
-  for (const p of state.profiles.filter((x) => !modeMeta(x.id))) {
+  for (const p of state.profiles.filter((x) => x.id !== FOCUS_ID && !modeMeta(x.id))) {
     const row = document.createElement('div');
     row.className = 'mode-row';
     const input = document.createElement('input');
@@ -2188,7 +2318,7 @@ function renderModeList() {
   }
   const add = document.createElement('button');
   add.type = 'button'; add.className = 'btn sm ghost';
-  const full = state.profiles.length >= MAX_MODES;
+  const full = state.profiles.filter((p) => p.id !== FOCUS_ID).length >= MAX_MODES;
   add.textContent = full ? 'You have 5 modes' : 'Add a mode';
   add.disabled = full;
   add.addEventListener('click', () => {
@@ -2489,6 +2619,31 @@ function maybeRotateWallpaper() {
   save();
 }
 
+// The greeting and date sit above the clock's layer. In depth wallpapers the foreground cut-out is
+// drawn over that layer, so it gets a hole where those two lines are (styles.css, .wall-fg): the
+// picture underneath is the same, but the text stays readable. The clock digits still go behind it.
+function syncTextHoles() {
+  const root = document.documentElement.style;
+  const lift = new DOMMatrixReadOnly(getComputedStyle($('.time')).transform).m42 || 0; // the rise animation
+  for (const [prefix, el] of [['dh', $('#date')], ['gh', $('#greetText')]]) {
+    const r = el?.getBoundingClientRect();
+    if (!r || !r.width || !r.height || el.closest('[hidden]') || getComputedStyle(el).display === 'none') {
+      for (const k of ['x', 'y', 'w', 'h']) root.setProperty(`--${prefix}-${k}`, '0px');
+      continue;
+    }
+    root.setProperty(`--${prefix}-x`, Math.round(r.left - 10) + 'px');
+    root.setProperty(`--${prefix}-y`, Math.round(r.top - lift - 6) + 'px');
+    root.setProperty(`--${prefix}-w`, Math.round(r.width + 20) + 'px');
+    root.setProperty(`--${prefix}-h`, Math.round(r.height + 12) + 'px');
+  }
+}
+{
+  const holes = new ResizeObserver(syncTextHoles);
+  holes.observe($('#date')); holes.observe($('#greetText'));
+  addEventListener('resize', syncTextHoles);
+  $('.time').addEventListener('animationend', syncTextHoles);
+}
+
 async function applyWallpaper(onShow, { rise = false } = {}) {
   if (!rise && shownWall === null) maybeRotateWallpaper();
   const request = ++wallRequest;
@@ -2540,7 +2695,8 @@ async function applyWallpaper(onShow, { rise = false } = {}) {
     oldLayers[i].before(layer);
   }
   wallFg.classList.toggle('none', !wallFg.hasAttribute('src'));
-  wallFg.style.webkitMaskImage = wallFg.style.maskImage = pick.mask ? `url("${pick.mask}")` : '';
+  wallFg.style.setProperty('--fg-mask', pick.mask ? `url("${pick.mask}")` : '');
+  syncTextHoles();
   shownWall = id;
   shownWidth = width;
   wallUrls = urls;
@@ -3064,7 +3220,7 @@ const searchUI = createSearch({
     anywhere: state?.settings?.searchAnywhere !== false,
     hints: state?.settings?.searchHints !== false,
     prefixes: state?.settings?.searchPrefixes !== false,
-    shortcut: state?.settings?.paletteShortcut,
+    shortcut: state ? paletteShortcut() : 'Alt+K',
   }),
 });
 function applySearchOn() {
@@ -3111,7 +3267,7 @@ const widgets = createWidgetLayer({
   toolbar: {
     button: $('#layoutBtn'), panel: $('#layoutPanel'), edit: $('#layoutEdit'),
     lock: $('#layoutLock'), snap: $('#layoutSnap'), reset: $('#layoutReset'),
-    overflowButton: $('#layoutOverflow'),
+    overflowButton: $('#layoutOverflow'), library: $('#widgetLibrary'),
   },
   getMode: () => state?.activeProfile,
   getList: () => (profile().widgets = profile().widgets || []),
@@ -3120,7 +3276,7 @@ const widgets = createWidgetLayer({
   apps: { all: () => profile().apps, onBar: barApps, icon: iconSrc, changed: () => renderDock() },
   // The other modes, for a widget's right-click "Move to …".
   modes: {
-    others: () => (modesOn() ? state.profiles.filter((p) => p.id !== state.activeProfile).map((p) => ({ id: p.id, name: p.name })) : []),
+    others: () => (modesOn() ? visibleModes().filter((p) => p.id !== state.activeProfile).map((p) => ({ id: p.id, name: p.name })) : []),
     listOf: (id) => { const p = state.profiles.find((x) => x.id === id); return p ? (p.widgets = p.widgets || []) : null; },
   },
   // Leave room for the top controls and dock. Clock and search have their own exclusion zones.
@@ -3282,6 +3438,7 @@ async function boot() {
   // Load every mode's icons before widgets draw, so app folders show real icons, not letters.
   await loadIcons(state.profiles.flatMap((p) => p.apps));
   document.body.dataset.mode = state.activeProfile;
+  syncFocus();
   setOnlineIcons(state.settings.onlineIcons === true);
   applyTypeStyle();
   initSettings();
@@ -3326,6 +3483,7 @@ async function boot() {
     syncAdvanced();
     if (sdlg.open) settingsUI.refresh();
     document.body.dataset.mode = state.activeProfile;
+    syncFocus();
     iconCache.clear();
     applyNight();
     applyWidgetsShown();

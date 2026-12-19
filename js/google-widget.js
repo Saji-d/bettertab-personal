@@ -194,3 +194,311 @@ export const googleWidgets = {
     ],
   },
 };
+
+const MEETINGS_KEY = 'bt:meetings';
+const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events.readonly';
+const GOOGLE_ORIGIN = 'https://www.googleapis.com/*';
+const zoneNames = [
+  ['Local', undefined], ['Dhaka', 'Asia/Dhaka'], ['Sydney', 'Australia/Sydney'], ['New York', 'America/New_York'],
+];
+
+export function meetingLink(value) {
+  try {
+    const url = new URL(value);
+    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password ? url.href : '';
+  } catch { return ''; }
+}
+
+// Convert a wall time to an instant using IANA data, including offsets either side of DST.
+export function meetingInstant(value, timeZone) {
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(value)) return null;
+  const utc = Date.parse(value + ':00Z');
+  if (!Number.isFinite(utc) || new Date(utc).toISOString().slice(0, 16) !== value) return null;
+  try {
+    const format = new Intl.DateTimeFormat('en-CA', {
+      timeZone, calendar: 'iso8601', numberingSystem: 'latn', hourCycle: 'h23',
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+    });
+    const wall = (time) => {
+      const p = Object.fromEntries(format.formatToParts(time).map(({ type, value }) => [type, value]));
+      return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+    };
+    const candidates = new Set([-86400000, 0, 86400000].map((offset) => {
+      const probe = utc + offset;
+      return utc + (probe - Date.parse(wall(probe) + ':00Z'));
+    }));
+    const matches = [...candidates].filter((time) => wall(time) === value).sort((a, b) => a - b);
+    return matches[0] ?? null;
+  } catch { return null; }
+}
+
+export function meetingTimes(at) {
+  return zoneNames.map(([city, timeZone]) => [city, new Intl.DateTimeFormat(undefined, {
+    timeZone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+  }).format(at)]);
+}
+
+async function googleMeetings() {
+  const manifest = chrome.runtime.getManifest();
+  if (!manifest.oauth2?.client_id || !manifest.oauth2.scopes?.includes(CALENDAR_SCOPE)) {
+    throw new Error('Needs your own OAuth client ID and read-only scope in manifest.json.');
+  }
+  if (!(await chrome.permissions.request({ permissions: ['identity'], origins: [GOOGLE_ORIGIN] }))) {
+    throw new Error('Google Calendar permission was declined.');
+  }
+  const { token } = await chrome.identity.getAuthToken({ interactive: true, scopes: [CALENDAR_SCOPE] });
+  if (!token) throw new Error('Google Calendar sign-in was not completed.');
+  const params = new URLSearchParams({
+    timeMin: new Date().toISOString(), singleEvents: 'true', orderBy: 'startTime', maxResults: '50',
+    fields: 'items(id,summary,start,hangoutLink,conferenceData(entryPoints(entryPointType,uri)))',
+  });
+  const response = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events?' + params, {
+    headers: { Authorization: 'Bearer ' + token }, credentials: 'omit', redirect: 'error',
+    cache: 'no-store', signal: AbortSignal.timeout(12000),
+  });
+  if (response.status === 401) await chrome.identity.removeCachedAuthToken({ token });
+  if (!response.ok) throw new Error('Could not read Google Calendar. Check access and try again.');
+  const data = await response.json();
+  return (data.items || []).filter((event) => event.start?.dateTime).map((event) => ({
+    id: 'google:' + event.id,
+    title: event.summary || 'Untitled event',
+    at: Date.parse(event.start.dateTime),
+    url: meetingLink(event.hangoutLink || event.conferenceData?.entryPoints?.find((point) => point.entryPointType === 'video')?.uri),
+    source: 'Google Calendar',
+  }));
+}
+
+let importedMeetings = [];
+const meetingListeners = new Set();
+if (typeof window !== 'undefined') store.onChange((changes) => {
+  if (changes[MEETINGS_KEY]) for (const listener of meetingListeners) listener(true);
+});
+
+async function changeMeetings(edit) {
+  const update = async () => {
+    const records = (await store.get(MEETINGS_KEY))[MEETINGS_KEY] || [];
+    await store.set({ [MEETINGS_KEY]: edit(records) });
+  };
+  if (navigator.locks) await navigator.locks.request(MEETINGS_KEY, update);
+  else await update();
+  for (const listener of meetingListeners) listener(true);
+}
+
+function upcoming(records) {
+  // Keep a Join action available during the first 30 minutes of a meeting.
+  return [...records, ...importedMeetings]
+    .filter(({ at }) => Number.isFinite(at) && at > Date.now() - 30 * 60000)
+    .sort((a, b) => a.at - b.at);
+}
+
+function joinLink(event) {
+  const url = meetingLink(event.url);
+  if (!url) return null;
+  const link = document.createElement('a');
+  link.href = url;
+  link.target = '_blank';
+  link.rel = 'noreferrer';
+  link.textContent = 'Join';
+  link.className = 'btf-meeting-join';
+  return link;
+}
+
+export async function openMeetings() {
+  if (document.querySelector('.btf-meetings-dialog[open]')) return;
+  const dialog = document.createElement('dialog');
+  dialog.className = 'btf-panel btf-dialog btf-meetings-dialog';
+  dialog.setAttribute('aria-labelledby', 'meetings-title');
+  dialog.innerHTML = `
+    <header class="btf-dialog-head"><h2 id="meetings-title">Meetings</h2><button type="button" data-close>Close</button></header>
+    <form class="btf-meeting-form">
+      <label>Title<input name="title" required maxlength="100"></label>
+      <label>Date and time<input name="when" type="datetime-local" required></label>
+      <label>Time zone<input name="zone" list="btf-time-zones" required placeholder="Asia/Dhaka"></label>
+      <datalist id="btf-time-zones"></datalist>
+      <label>Join link <small>Optional</small><input name="url" type="url" placeholder="https://…"></label>
+      <div class="btf-actions"><button type="submit">Add meeting</button><button type="button" data-cancel hidden>Cancel edit</button></div>
+    </form>
+    <p data-status role="status"></p>
+    <div data-list class="btf-meeting-list"></div>
+    <details class="btf-google-calendar">
+      <summary>Google Calendar</summary>
+      <p data-google-note></p>
+      <div class="btf-actions"><button type="button" data-google>Read upcoming events</button><button type="button" data-clear>Clear imported events</button></div>
+    </details>`;
+  const q = (selector) => dialog.querySelector(selector);
+  const form = q('form'), fields = form.elements, list = q('[data-list]');
+  const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const zones = [...new Set([localZone, 'UTC', ...zoneNames.map(([, zone]) => zone).filter(Boolean), ...(Intl.supportedValuesOf?.('timeZone') || [])])];
+  const datalist = q('datalist');
+  datalist.replaceChildren(...zones.map((zone) => new Option(zone, zone)));
+  const supported = !!globalThis.chrome?.runtime?.getManifest?.().oauth2?.client_id;
+  q('[data-google]').disabled = !supported;
+  q('[data-google-note]').textContent = supported
+    ? 'Read timed events from your primary calendar on request. Imported events stay in this open tab until cleared or reloaded.'
+    : 'Needs your own OAuth client ID. Enable Google Calendar API and configure a Chrome Extension OAuth client and calendar.events.readonly in manifest.json. Manual meetings are available without Google.';
+  const say = (message) => { q('[data-status]').textContent = message; };
+  let editing = null;
+  function reset() {
+    editing = null; form.reset(); fields.zone.value = localZone;
+    q('[type=submit]').textContent = 'Add meeting';
+    q('[data-cancel]').hidden = true;
+  }
+  reset();
+  async function draw() {
+    const records = (await store.get(MEETINGS_KEY))[MEETINGS_KEY] || [];
+    list.replaceChildren();
+    const events = [...upcoming(records), ...records.filter(({ at }) => at <= Date.now() - 30 * 60000).sort((a, b) => b.at - a.at)];
+    if (!events.length) list.textContent = 'No meetings scheduled.';
+    for (const event of events) {
+      const card = document.createElement('article');
+      card.innerHTML = '<header><strong></strong><div class="btf-actions"></div></header><dl></dl>';
+      card.querySelector('strong').textContent = event.title;
+      const meta = card.querySelector('dl'), buttons = card.querySelector('.btf-actions');
+      for (const [zone, value] of meetingTimes(event.at)) {
+        const dt = document.createElement('dt'), dd = document.createElement('dd');
+        dt.textContent = zone; dd.textContent = value;
+        meta.append(dt, dd);
+      }
+      const join = joinLink(event);
+      if (join) buttons.append(join);
+      if (!event.source) {
+        for (const [label, action] of [
+          ['Edit', () => {
+            editing = event.id;
+            fields.title.value = event.title; fields.when.value = event.when;
+            fields.zone.value = event.zone; fields.url.value = event.url;
+            q('[type=submit]').textContent = 'Save meeting';
+            q('[data-cancel]').hidden = false;
+            fields.title.focus();
+          }],
+          ['Remove', async () => {
+            if (!(await uiConfirm({ title: 'Remove this meeting?', message: event.title, confirmLabel: 'Remove', danger: true }))) return;
+            await changeMeetings((all) => all.filter((record) => record.id !== event.id));
+            if (editing === event.id) reset();
+          }],
+        ]) {
+          const button = document.createElement('button');
+          button.textContent = label;
+          button.onclick = () => Promise.resolve(action()).catch(() => say('Could not save meeting changes.'));
+          buttons.append(button);
+        }
+      } else {
+        const badge = document.createElement('small');
+        badge.textContent = event.source;
+        buttons.append(badge);
+      }
+      list.append(card);
+    }
+    q('[data-clear]').disabled = !importedMeetings.length;
+  }
+  const redraw = () => draw().catch(() => say('Could not load meetings.'));
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const title = fields.title.value.trim(), when = fields.when.value, zone = fields.zone.value.trim();
+    const at = meetingInstant(when, zone), url = meetingLink(fields.url.value);
+    if (!title || at === null || (fields.url.value && !url)) {
+      say('Enter a title, a valid date and IANA time zone, and an HTTP or HTTPS join link if needed.');
+      return;
+    }
+    const record = { id: editing || crypto.randomUUID(), title, when, zone, at, url };
+    try {
+      await changeMeetings((all) => [...all.filter((item) => item.id !== record.id), record]);
+      say(editing ? 'Meeting updated.' : 'Meeting added.');
+      reset();
+    } catch { say('Could not save the meeting.'); }
+  };
+  q('[data-cancel]').onclick = reset;
+  q('[data-close]').onclick = () => dialog.close();
+  let googleRequest = 0;
+  q('[data-google]').onclick = async (event) => {
+    const request = ++googleRequest;
+    const button = event.currentTarget;
+    button.disabled = true;
+    say('Reading Google Calendar…');
+    try {
+      const meetings = await googleMeetings();
+      if (request !== googleRequest) return;
+      importedMeetings = meetings;
+      for (const listener of meetingListeners) listener();
+      say(importedMeetings.length ? 'Google Calendar events loaded.' : 'No upcoming timed events on Google Calendar.');
+    } catch { say('Could not connect to Google Calendar. Check your client ID, permission and account access.'); }
+    finally { button.disabled = false; }
+  };
+  q('[data-clear]').onclick = () => {
+    googleRequest++;
+    importedMeetings = [];
+    for (const listener of meetingListeners) listener();
+    say('Google Calendar events cleared from this tab.');
+  };
+  meetingListeners.add(redraw);
+  dialog.addEventListener('close', () => { googleRequest++; meetingListeners.delete(redraw); dialog.remove(); }, { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+  redraw();
+}
+
+export function mountMeetings(body, { compact = false } = {}) {
+  const box = document.createElement('div');
+  box.className = 'btf-meeting-widget' + (compact ? ' btf-meeting-compact' : '');
+  box.innerHTML = '<div class="btf-meeting-next"><small>Next meeting</small><strong></strong><span class="btf-meeting-count"></span></div><div class="btf-meeting-list"></div><button type="button">Manage meetings</button>';
+  body.append(box);
+  box.querySelector('button').onclick = openMeetings;
+  const next = box.querySelector('strong'), countdown = box.querySelector('.btf-meeting-count'), list = box.querySelector('.btf-meeting-list');
+  let records = [], selected, disposed = false;
+  function draw() {
+    const events = upcoming(records);
+    const event = events.find(({ at }) => at > Date.now());
+    next.textContent = event?.title || 'No upcoming meetings';
+    const minutes = event ? Math.ceil((event.at - Date.now()) / 60000) : 0;
+    const hours = Math.floor(minutes / 60);
+    countdown.textContent = !event ? '' : hours >= 24
+      ? `In ${Math.floor(hours / 24)}d ${hours % 24}h`
+      : hours ? `In ${hours}h ${minutes % 60}m` : `In ${minutes} min`;
+    const key = JSON.stringify(events);
+    if (key === selected) return;
+    selected = key;
+    list.replaceChildren(...events.slice(0, 5).map((item) => {
+      const row = document.createElement('div'), summary = document.createElement('div');
+      const time = meetingTimes(item.at);
+      const title = document.createElement('b');
+      title.textContent = item.title;
+      const when = document.createElement('small');
+      when.textContent = time[0][1];
+      summary.append(title, when);
+      if (!compact) {
+        const zones = document.createElement('div');
+        zones.className = 'btf-meeting-zones';
+        for (const [name, value] of time.slice(1)) {
+          const chip = document.createElement('span');
+          chip.textContent = `${name} ${value.replace(/^\w+, /, '')}`;
+          zones.append(chip);
+        }
+        summary.append(zones);
+      }
+      row.append(summary);
+      const join = joinLink(item);
+      if (join) row.append(join);
+      return row;
+    }));
+  }
+  async function refresh(reload) {
+    if (reload) {
+      try { records = (await store.get(MEETINGS_KEY))[MEETINGS_KEY] || []; }
+      catch { if (!disposed) next.textContent = 'Could not load meetings'; return; }
+    }
+    if (!disposed) draw();
+  }
+  meetingListeners.add(refresh);
+  const timer = setInterval(draw, 15000);
+  refresh(true);
+  return () => { disposed = true; meetingListeners.delete(refresh); clearInterval(timer); box.remove(); };
+}
+
+googleWidgets.meetings = {
+  name: 'Meetings',
+  description: 'Upcoming calls, time zones and quick join links.',
+  icon: CALENDAR,
+  size: '4x4', sizes: ['4x2', '4x4'],
+  create: () => ({}),
+  mount: (body) => mountMeetings(body),
+};

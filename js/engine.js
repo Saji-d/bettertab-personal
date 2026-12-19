@@ -5,7 +5,7 @@ import * as store from './store.js';
 import {
   engineInstalled, downloadEngine, loadModelBytes, putWallpaper, removeEngine, MODEL_SIZE_MB,
 } from './wallstore.js';
-import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './palette.js';
+import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './clock-colors.js';
 
 ort.env.wasm.wasmPaths = new URL('../vendor/ort/', import.meta.url).href;
 ort.env.wasm.numThreads = 1; // extension pages aren't cross-origin isolated, so no worker threads

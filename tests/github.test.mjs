@@ -50,3 +50,25 @@ test('rate-limit headers are read', () => {
   const h = new Headers({ 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1800000000' });
   assert.deepEqual(g.rateLimitOf({ headers: h }), { left: 0, resetAt: 1800000000000 });
 });
+
+test('recent commits only link a commit GitHub supplied', () => {
+  const event = { type: 'PushEvent', repo: { name: 'octocat/app' }, created_at: '2026-12-19T00:00:00Z' };
+  assert.equal(g.mapPublicPush(event).url, 'https://github.com/octocat/app');
+  const head = 'a'.repeat(40);
+  assert.equal(g.mapPublicPush({ ...event, payload: { head, ref: 'refs/heads/main' } }).url, 'https://github.com/octocat/app/commit/' + head);
+  assert.equal(g.mapPublicPush({ ...event, type: 'PullRequestEvent' }), null);
+});
+
+test('signed search uses validated viewer names and only links GitHub issues or pulls', () => {
+  assert.equal(g.signedQuery('pulls', 'octocat'), 'is:open is:pr author:octocat');
+  assert.equal(g.signedQuery('issues', 'octocat'), 'is:open is:issue assignee:octocat');
+  assert.equal(g.signedQuery('issues', 'octocat OR'), null);
+  assert.equal(g.mapSignedResult({ title: 'Issue', html_url: 'https://github.com/octocat/app/issues/42' }).number, 42);
+  assert.equal(g.mapSignedResult({ title: 'Issue', html_url: 'https://github.com.example/octocat/app/issues/42' }), null);
+});
+
+test('gaps break a contribution streak', () => {
+  assert.equal(g.streakOf([{ date: '2026-12-17', level: 1 }, { date: '2026-12-19', level: 1 }], Date.UTC(2026, 11, 19)), 1);
+  assert.equal(g.streakOf([{ date: '2026-12-14', level: 1 }], Date.UTC(2026, 11, 19)), 0);
+  assert.deepEqual(g.rateLimitOf({ headers: new Headers() }), { left: null, resetAt: 0 });
+});
