@@ -61,6 +61,7 @@ const DEFAULT_SETTINGS = {
   clockFont: 'inter',      // 'inter' | 'oswald' | 'mono'
   clockOpacity: 100,       // 20–100
   wallDim: 0, wallSat: 100, wallContrast: 100, // wallpaper dimming (0–70 %), saturation and contrast (50–150 %)
+  wallRotate: 'off',       // 'off' | 'tab' | 'hourly' | 'daily': move to the next built-in picture
   parallax: false,         // the wallpaper drifts a few pixels with the pointer
   motion: 'subtle',        // 'off' | 'subtle' | 'enhanced'
   minimal: false,          // hides everything except clock, search and wallpaper (Alt+M)
@@ -1592,8 +1593,9 @@ const SETTINGS = [
       { type: 'slider', key: 'wallDim', label: 'Dim', hint: 'Darkens the picture so the clock stays readable', min: 0, max: 70, step: 1, format: (v) => (+v ? v + '%' : 'Off'), onChange: () => applyTypeStyle() },
       { type: 'slider', key: 'wallSat', label: 'Saturation', min: 0, max: 150, step: 1, format: pct, onChange: () => applyTypeStyle() },
       { type: 'slider', key: 'wallContrast', label: 'Contrast', min: 60, max: 140, step: 1, format: pct, onChange: () => applyTypeStyle() },
+      { type: 'segment', key: 'wallRotate', label: 'Rotate pictures', hint: 'Moves to the next built-in picture on a new tab once this much time has passed. Off by default.', options: [{ value: 'off', label: 'Off' }, { value: 'tab', label: 'Each tab' }, { value: 'hourly', label: 'Hourly' }, { value: 'daily', label: 'Daily' }] },
       { type: 'toggle', key: 'parallax', label: 'Pointer parallax', hint: 'The picture shifts a few pixels as the pointer moves. Needs Motion above Off.', onChange: () => applyTypeStyle() },
-      resetItem('the picture adjustments', ['wallBlur', 'wallDim', 'wallSat', 'wallContrast', 'parallax']),
+      resetItem('the picture adjustments', ['wallBlur', 'wallDim', 'wallSat', 'wallContrast', 'parallax', 'wallRotate']),
     ],
   },
   {
@@ -2124,7 +2126,15 @@ const BUILTINS = {
   dusk: { name: 'Dusk', bg: 'assets/wallpaper-dusk.jpg', fg: 'assets/wallpaper-dusk-fg.webp', thumb: 'assets/wallpaper-dusk-thumb.jpg', clockTop: 20, clockFade: 30 },
   glen: { name: 'Glen', bg: 'assets/wallpaper-glen.jpg', fg: 'assets/wallpaper-glen-fg.webp', thumb: 'assets/wallpaper-glen-thumb.jpg', clockTop: 13.5, clockFade: 20 },
   mist: { name: 'Mist', bg: 'assets/wallpaper-mist.jpg', fg: 'assets/wallpaper-mist-fg.webp', thumb: 'assets/wallpaper-mist-thumb.jpg', clockTop: 10, clockFade: 20 },
+  // Original illustrations made for this fork (see assets/walls/README.md): no third-party artwork.
+  night_peaks: { name: 'Night Peaks', bg: 'assets/walls/night_peaks.jpg', fg: 'assets/walls/night_peaks-fg.webp', thumb: 'assets/walls/night_peaks-thumb.jpg', clockTop: 12, clockFade: 35 },
+  misty_forest: { name: 'Misty Forest', bg: 'assets/walls/misty_forest.jpg', fg: 'assets/walls/misty_forest-fg.webp', thumb: 'assets/walls/misty_forest-thumb.jpg', clockTop: 12, clockFade: 30 },
+  dark_ocean: { name: 'Dark Ocean', bg: 'assets/walls/dark_ocean.jpg', fg: 'assets/walls/dark_ocean-fg.webp', thumb: 'assets/walls/dark_ocean-thumb.jpg', clockTop: 14, clockFade: 30 },
+  midnight_city: { name: 'Midnight City', bg: 'assets/walls/midnight_city.jpg', fg: 'assets/walls/midnight_city-fg.webp', thumb: 'assets/walls/midnight_city-thumb.jpg', clockTop: 11, clockFade: 30 },
+  architecture: { name: 'Quiet Architecture', bg: 'assets/walls/architecture.jpg', fg: 'assets/walls/architecture-fg.webp', thumb: 'assets/walls/architecture-thumb.jpg', clockTop: 12, clockFade: 25 },
+  abstract: { name: 'Slate Gradient', bg: 'assets/walls/abstract.jpg', fg: null, thumb: 'assets/walls/abstract-thumb.jpg', clockTop: 14, clockFade: 0 },
 };
+const BUILTIN_ORDER = ['builtin', 'night_peaks', 'misty_forest', 'dark_ocean', 'midnight_city', 'architecture', 'abstract', 'dusk', 'glen', 'mist'];
 const DEFAULT_CLOCK_TOP = 14; // vh
 let currentWallRec = null;    // the saved record of the wallpaper on screen (null = built-in)
 
@@ -2321,7 +2331,23 @@ function replayClockEntrance() {
 
 // onShow runs as soon as the new picture starts showing; the promise settles once the blend is done.
 // rise: wallpaper choice only. The clock keeps its old look until the crossfade, then rises in.
+// Optional rotation: on a new tab, once the interval has passed, this mode moves to the next built-in
+// picture. No timers, nothing running in the background.
+const ROTATE_MS = { hourly: 36e5, daily: 864e5, tab: 0 };
+function maybeRotateWallpaper() {
+  const mode = state.settings.wallRotate;
+  if (!mode || mode === 'off' || !(mode in ROTATE_MS)) return;
+  const p = profile();
+  if (Date.now() - (p.rotatedAt || 0) < ROTATE_MS[mode] && p.rotatedAt) return;
+  const list = BUILTIN_ORDER;
+  const i = list.indexOf(p.wallpaper);
+  p.wallpaper = list[(i + 1) % list.length];
+  p.rotatedAt = Date.now();
+  save();
+}
+
 async function applyWallpaper(onShow, { rise = false } = {}) {
+  if (!rise && shownWall === null) maybeRotateWallpaper();
   let id = profile().wallpaper || 'builtin';
   let pick = BUILTINS[id] || BUILTINS.builtin, urls = [];
   let rec = null;
@@ -2398,7 +2424,7 @@ async function renderWallGrid() {
   thumbUrls.forEach(URL.revokeObjectURL); thumbUrls = [];
   let mine = [];
   try { mine = await listWallpapers(); } catch { /* storage unavailable */ }
-  const items = [...['dusk', 'glen', 'mist', 'builtin'].map((id) => ({ id, name: BUILTINS[id].name, thumb: BUILTINS[id].thumb })),
+  const items = [...BUILTIN_ORDER.map((id) => ({ id, name: BUILTINS[id].name, thumb: BUILTINS[id].thumb })),
     ...mine.map((w) => { const u = URL.createObjectURL(w.thumb); thumbUrls.push(u); return { id: w.id, name: w.name, thumb: u, mine: true, clockFade: w.clockFade }; })];
   grid.innerHTML = '';
   for (const it of items) {
