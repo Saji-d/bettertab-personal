@@ -1,3 +1,37 @@
+# BetterTab Personal Edition
+
+A private, dark and cinematic fork of [BetterTab](https://github.com/rahul-codes-insta/better-tab) (MIT, see `LICENSE`) for daily developer use. Branch: `personal-premium`. Plain HTML, CSS and JavaScript; no build step, no backend, no telemetry.
+
+![Work mode](docs/screenshots/after-work-1440.png)
+![Chill mode](docs/screenshots/after-chill-1440.png)
+
+## What this fork adds
+
+- **Design system**: tokens in `premium.css` (graphite and midnight surfaces, restrained glass, one muted accent taken from the wallpaper).
+- **Clock**: Inter, Oswald or Mono; weight, size, opacity, optional seconds, time-of-day greeting with your name, date and greeting switchable separately. The clock still sits behind the scenery.
+- **Dock**: macOS-style magnification (transform only), auto-hide, bundled local icons for the default apps (Claude, ChatGPT, GitHub, Gmail, Drive, Figma, Slack, LinkedIn, YouTube, Calendar), drag to reorder, keyboard navigation, right-click menu.
+- **Search**: `/g` Google, `/c` Claude, `/ai` ChatGPT, `/gh` GitHub, `/p` Perplexity; URL detection; Alt+↑/↓ switches service; Ctrl+Enter copies the text and opens the AI site for you to paste. Nothing is auto-submitted.
+- **Widgets**: world clocks (Dhaka, Sydney, New York via IANA zones), to-do, Pomodoro, notes, calendar, weather and a rewritten GitHub widget (public graph, recent activity, repo shortcuts, optional signed-in counts, caching and rate-limit handling).
+- **Work and Chill** start as separate environments (wallpaper, dock, widgets, motion, clock). Optional schedule: Work on weekdays 09:00–18:00 (off by default; manual switches win).
+- **Wallpapers**: six original dark scenes plus the upstream four, optional rotation, dim/saturation/contrast, optional pointer parallax. Your own photos and the on-device 3D engine work as before.
+- **Motion**: Off, Subtle (default) or Enhanced; always off under `prefers-reduced-motion`.
+- **Privacy**: no install-time access to all sites; optional permissions asked one at a time; upstream auto-update off. See `docs/PRIVACY.md`.
+- Minimal mode (Alt+M), per-section reset buttons, Backup excludes tokens.
+
+## Install and reload
+
+1. `chrome://extensions` → turn on **Developer mode** → **Load unpacked** → choose this folder (the one containing `manifest.json`).
+2. After editing files, press **↻** on the extension card, then open a new tab.
+3. To switch back to upstream, remove this extension and load an upstream release.
+
+Docs: `docs/PRIVACY.md`, `docs/PERFORMANCE.md`, `docs/TESTING.md`, `docs/UPSTREAM-MERGE.md`. Tests: `node --test tests/`.
+
+Credits: BetterTab by Rahul (MIT). App glyphs from Simple Icons (CC0); logos belong to their owners. Built-in new wallpapers are original and generated.
+
+---
+
+# Original BetterTab README
+
 <p align="center"><img src="assets/logo.png" width="112" height="112" alt="BetterTab logo"></p>
 
 <h1 align="center">BetterTab</h1>
