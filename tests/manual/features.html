@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>BetterTab feature preview</title>
+  <link rel="stylesheet" href="../../premium.css">
+  <link rel="stylesheet" href="../../css/features.css">
+  <style>
+    @font-face {
+      font-family: Inter;
+      font-weight: 100 900;
+      font-display: swap;
+      src: url('../../assets/fonts/inter-latin-wght-normal.woff2') format('woff2');
+    }
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: var(--bt-text);
+      background:
+        linear-gradient(105deg, rgba(5, 8, 14, .77), rgba(5, 8, 14, .38)),
+        url('../../assets/walls/night_peaks.jpg') center / cover fixed,
+        var(--bt-ink-1);
+      min-height: 100vh;
+    }
+    main { width: min(1280px, calc(100% - 64px)); margin: 0 auto; padding: 46px 0 56px; }
+    .preview-title {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      align-items: flex-end;
+      margin-bottom: 27px;
+    }
+    .preview-title h1 { margin: 0; font-size: clamp(27px, 4vw, 48px); line-height: 1.05; letter-spacing: -.052em; font-weight: 620; }
+    .preview-columns { display: grid; grid-template-columns: 1.1fr 1fr; align-items: start; gap: 20px; }
+    .preview-column { display: grid; gap: 20px; min-width: 0; }
+    #calculator label { flex: 1 1 180px; }
+    #calculator output { min-width: 90px; font: 600 19px/34px var(--bt-font); text-align: right; }
+    @media (max-width: 940px) {
+      main { width: min(660px, calc(100% - 36px)); padding: 28px 0; }
+      .preview-columns { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="preview-title"><h1>BetterTab feature preview</h1></header>
+    <div class="preview-columns">
+      <div class="preview-column">
+        <div id="toolbox"></div>
+        <div id="snippets"></div>
+      </div>
+      <div class="preview-column">
+        <div id="hours"></div>
+        <div id="projects"></div>
+        <div id="calculator">
+          <section class="btf-panel">
+            <h2>Palette calculator</h2>
+            <div class="btf-actions">
+              <label class="btf-field">Expression <input value="42 km to mi" spellcheck="false"></label>
+              <output aria-live="polite"></output>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main>
+  <script type="module">
+    const params = new URLSearchParams(location.search);
+    const showcase = [
+      ['toolbox', '../../js/toolbox.js'],
+      ['snippets', '../../js/snippets.js'],
+      ['hours', '../../js/hours.js'],
+      ['projects', '../../js/projects.js'],
+      ['calculator', '../../js/calc.js'],
+    ];
+    const focused = params.get('panel');
+    const demoTime = new Date(2026, 10, 18, 14, 23, 16).getTime();
+    const fixture = {
+      'bt:hours': {
+        companies: [
+          { id: 'studio', name: 'Example Studio', projects: [{ id: 'review', name: 'Design review' }], targets: { daily: 6, weekly: 30, monthly: 115 } },
+        ],
+        entries: [
+          { id: '1', companyId: 'studio', projectId: 'review', day: '2026-11-18', durationMs: 13_500_000, note: 'Prototype review' },
+          { id: '2', companyId: 'studio', projectId: '', day: '2026-11-17', durationMs: 21_600_000, note: 'Planning and notes' },
+        ],
+        timer: null,
+        weekStart: 1,
+      },
+    };
+    if (params.has('empty')) delete fixture['bt:hours'];
+    const previewStorage = {
+      async get(key) { return { [key]: structuredClone(fixture[key]) }; },
+      async set(value) { Object.assign(fixture, structuredClone(value)); },
+    };
+    for (const [name, path] of showcase) {
+      const container = document.getElementById(name);
+      container.hidden = !!focused && focused !== name;
+      if (container.hidden) continue;
+      const module = await import(path);
+      if (name === 'calculator') {
+        const input = container.querySelector('input');
+        const output = container.querySelector('output');
+        const calculate = () => {
+          const result = module.evaluateCalculation(input.value);
+          output.value = result ? module.formatCalculation(result) : '—';
+        };
+        input.addEventListener('input', calculate);
+        calculate();
+        continue;
+      }
+      const ctx = {
+        storage: params.has('persist') ? undefined : previewStorage,
+        now: params.has('persist') ? Date.now : demoTimeWrapper,
+        tool: 'json',
+        input: '{"name":"BetterTab","local":true,"theme":{"mode":"Work"}}',
+      };
+      await module.open(container, ctx).ready;
+    }
+    function demoTimeWrapper() { return demoTime + performance.now(); }
+    document.documentElement.dataset.ready = 'true';
+  </script>
+</body>
+</html>
