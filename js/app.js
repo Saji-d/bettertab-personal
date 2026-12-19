@@ -1628,13 +1628,13 @@ const SETTINGS = [
         refresh: () => renderEngineRow(),
       },
       { type: 'slider', key: 'wallBlur', label: 'Wallpaper blur', min: 0, max: 20, step: 1, format: (v) => (+v ? String(v) : 'Off'), onChange: () => applyTypeStyle() },
-      { type: 'slider', key: 'wallDim', label: 'Dim', hint: 'Darkens the picture so the clock stays readable', min: 0, max: 70, step: 1, format: (v) => (+v ? v + '%' : 'Off'), onChange: () => applyTypeStyle() },
+      { type: 'slider', key: 'wallDim', label: 'Dim', hint: 'Darkens the picture so the clock stays readable', min: 0, max: 70, step: 1, format: (v) => (+v ? v + '%' : 'Off'), onChange: () => { applyTypeStyle(); readWallBrightness(); } },
       { type: 'slider', key: 'wallSat', label: 'Saturation', min: 0, max: 150, step: 1, format: pct, onChange: () => applyTypeStyle() },
       { type: 'slider', key: 'wallContrast', label: 'Contrast', min: 60, max: 140, step: 1, format: pct, onChange: () => applyTypeStyle() },
       { type: 'segment', key: 'wallRotate', label: 'Rotate pictures', hint: 'Moves to the next built-in picture on a new tab once this much time has passed. Off by default.', options: [{ value: 'off', label: 'Off' }, { value: 'tab', label: 'Each tab' }, { value: 'hourly', label: 'Hourly' }, { value: 'daily', label: 'Daily' }] },
       { type: 'toggle', key: 'parallax', label: 'Pointer parallax', hint: 'The picture shifts a few pixels as the pointer moves. Needs Motion above Off.', onChange: () => applyTypeStyle() },
       { type: 'toggle', key: 'wallAnimated', label: 'Animated wallpapers', hint: 'Play effects on supported scenes when this tab is visible.', onChange: syncWallAnimation },
-      resetItem('the picture adjustments', ['wallBlur', 'wallDim', 'wallSat', 'wallContrast', 'parallax', 'wallRotate', 'wallAnimated']),
+      resetItem('the picture adjustments', ['wallBlur', 'wallDim', 'wallSat', 'wallContrast', 'parallax', 'wallRotate', 'wallAnimated'], readWallBrightness),
     ],
   },
   {
@@ -1671,7 +1671,7 @@ const SETTINGS = [
       {
         type: 'toggle', key: 'clockMini', label: 'Small, in the top bar', advanced: true,
         hint: 'In line with the mode switch',
-        onChange: () => { applyTypeStyle(); settingsUI.refresh(); },
+        onChange: () => { applyTypeStyle(); readWallBrightness(); settingsUI.refresh(); },
       },
       { type: 'buttons', label: 'Reset this section', hint: 'Only the clock', buttons: [{ label: 'Reset', kind: 'danger-ghost', onClick: resetClock }] },
     ],
@@ -2336,7 +2336,12 @@ function readWallBrightness() {
       for (let i = 0; i < d.length; i += 4) sum += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
       return sum / (d.length / 4);
     };
-    document.body.classList.toggle('wall-light-top', band(0.05, 0.55) > 0.68);   // date and clock
+    // Sample the center separately so dark ridges on either side don't hide a bright sky.
+    const mini = state.settings.clockMini;
+    const brightness = mini ? band(0, 0.12, 0.35, 0.65)
+      : Math.max(band(0.05, 0.55), band(0.15, 0.42, 0.32, 0.68));
+    const dim = (state.settings.wallDim || 0) / 100;
+    document.body.classList.toggle('wall-light-top', brightness * (1 - dim) > 0.66);
     document.body.classList.toggle('wall-light-bottom', band(0.62, 0.86) > 0.68); // Keep watching label
     applyClockColor();
   } catch { /* a picture we can't read: keep the usual white text */ }
@@ -2556,7 +2561,7 @@ async function applyWallpaper(onShow, { rise = false } = {}) {
   if (sdlg.open) settingsUI.refresh();
   onShow?.();
   // Leave the outgoing layers above their replacements for the crossfade.
-  if (!first && !sameScene) {
+  if (!first && !sameScene && !wallMotion.matches && state.settings.motion !== 'off') {
     wallBg.classList.add('ready');
     wallFg.classList.add('ready');
     requestAnimationFrame(() => oldLayers.forEach((layer) => layer.classList.remove('ready')));
