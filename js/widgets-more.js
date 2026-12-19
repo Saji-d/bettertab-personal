@@ -4,7 +4,8 @@ import * as store from './store.js';
 import { openNotes, listNotes, titleOf, snippetOf, when, NOTES_LOGO } from './notes.js';
 import { fetchForecast, searchCities, currentPosition, iconSvg, iconColor, skyOf, describe, kindOf } from './weather.js';
 import { fmtTime as fmtClock } from './timefmt.js';
-import { validUser, validRepo, repoUrl, parseRepos, getToken, setToken, clearToken, publicGraph, signedInGraph, publicEvents, streakOf, ago, scrub, MIN_MANUAL_GAP } from './github.js';
+import { openMeetings } from './google-widget.js';
+import { validUser, validRepo, repoUrl, parseRepos, getToken, setToken, clearToken, publicGraph, signedInGraph, publicEvents, signedActivity, streakOf, ago, scrub, MIN_MANUAL_GAP } from './github.js';
 
 // Notes widgets redraw when notes change (here or in another tab).
 const notesWidgets = new Set();
@@ -48,6 +49,16 @@ function pomoEnsure(d) {
   if (d.day !== today) { d.day = today; d.today = 0; }
   if (!d.run) d.run = { phase: 'focus', left: d.focus * 60, running: false };
   return d.run;
+}
+const pomoTicks = new Set();
+let pomoInterval;
+function watchPomodoro(tick) {
+  pomoTicks.add(tick);
+  pomoInterval ??= setInterval(() => { for (const update of pomoTicks) update(); }, 250);
+  return () => {
+    pomoTicks.delete(tick);
+    if (!pomoTicks.size) { clearInterval(pomoInterval); pomoInterval = undefined; }
+  };
 }
 const pomoSkip = new Map(); // widget id -> skip(), for the settings' Skip button
 const pomoLen = (d, phase) => (phase === 'focus' ? d.focus : phase === 'long' ? d.long : d.short) * 60;
@@ -179,7 +190,8 @@ export const extraWidgets = {
         ring.setAttribute('viewBox', `0 0 ${W} ${H}`);
         ring.querySelectorAll('path').forEach((p) => p.setAttribute('d', dpath));
       }
-      if (card) new ResizeObserver(shapeRing).observe(card);
+      const observer = new ResizeObserver(shapeRing);
+      if (card) observer.observe(card);
 
       function left() {
         return run.running ? Math.max(0, Math.round((run.endsAt - Date.now()) / 1000)) : run.left;
@@ -232,12 +244,16 @@ export const extraWidgets = {
       });
       $('.pm-skip').addEventListener('click', finish);
       pomoSkip.set(w.id, finish);
-      const timer = setInterval(() => {
-        if (!body.isConnected) { ring.remove(); return clearInterval(timer); }
+      const stop = watchPomodoro(() => {
         if (run.running && left() <= 0) finish();
         else paint();
-      }, 250);
+      });
       paint();
+      return () => {
+        stop();
+        observer.disconnect();
+        if (pomoSkip.get(w.id) === finish) pomoSkip.delete(w.id);
+      };
     },
     chips: (w) => [
       { label: 'Edge line', title: 'A line around the edge that fills as time passes', get: () => w.data.ring !== false, set: (v) => { w.data.ring = v; } },
@@ -420,7 +436,7 @@ export const extraWidgets = {
           <div class="cal-head"><button type="button" class="cal-arrow" data-step="-1" aria-label="Previous">‹</button><span class="cal-month"></span><button type="button" class="cal-arrow" data-step="1" aria-label="Next">›</button><span class="cal-num"></span></div>
           <div class="cal-days"></div>
           <div class="cal-foot">
-            <button type="button" class="cal-rem">${remIcon}<span></span></button>
+            <button type="button" class="cal-rem">${remIcon}<span></span></button><button type="button" class="cal-meetings">Meetings</button>
           </div>
         </div>`;
       const root = body.querySelector('.cal');
@@ -495,6 +511,7 @@ export const extraWidgets = {
       new ResizeObserver(() => fitMonth()).observe(root);
       body.querySelector('.cal-gear').addEventListener('click', () => api.openSettings?.());
       body.querySelector('.cal-rem').addEventListener('click', toggleMark);
+      body.querySelector('.cal-meetings').addEventListener('click', openMeetings);
       draw();
     },
     settings: (w) => [
@@ -502,7 +519,7 @@ export const extraWidgets = {
       { label: 'Week starts on', choice: [['sun', 'Sunday'], ['mon', 'Monday']], get: () => (w.data.monday ? 'mon' : 'sun'), set: (v) => { w.data.monday = v === 'mon'; } },
       { note: 'Click a day to pick it; click it again, or use Add reminder, to mark it with a dot.' },
       {
-        actions: [{
+        actions: [{ label: 'Meetings', run: openMeetings }, {
           label: 'Clear marked days', disabled: () => !Object.keys(w.data.marks || {}).length,
           run: () => { w.data.marks = {}; },
         }],
@@ -699,14 +716,17 @@ export const extraWidgets = {
       body.innerHTML = `<div class="gh">
         <div class="gh-head"><b class="gh-total">–</b><span class="gh-sub">contributions in the last year</span><span class="gh-src" hidden></span><button type="button" class="gh-refresh" aria-label="Refresh GitHub data" title="Refresh">${ICON_REFRESH}</button></div>
         <div class="gh-grid" aria-hidden="true"></div>
-        <div class="gh-repos" hidden></div>
-        <ul class="gh-feed" hidden aria-label="Recent public activity"></ul>
+        <div class="gh-sections">
+          <div class="gh-repos" hidden></div>
+          <ul class="gh-feed" hidden aria-label="Recent public activity"></ul>
+          <div class="gh-extra" hidden></div>
+        </div>
         <div class="gh-foot"><a class="gh-user" target="_blank" rel="noreferrer"></a><span class="gh-streak"><b>–</b> day streak</span><span class="gh-upd"></span></div>
       </div>`;
       const $ = (c) => body.querySelector(c);
       const grid = $('.gh-grid'), user = $('.gh-user'), upd = $('.gh-upd'), src = $('.gh-src'), feed = $('.gh-feed'), repos = $('.gh-repos'), refreshBtn = $('.gh-refresh');
       const card = body.closest('.widget');
-      let graph = null, events = null, signedIn = false, gone = false;
+      let graph = null, events = null, signedIn = false, gone = false, pending;
       let who = d.user || '';
       const paintUser = () => {
         user.textContent = who ? '@' + who : '';
@@ -718,14 +738,14 @@ export const extraWidgets = {
       $('.gh-foot').hidden = d.showUser === false && d.showStreak === false && !graph;
       // Repository shortcuts: plain links to github.com, validated names only.
       const list = (d.repos || []).filter(validRepo);
-      repos.hidden = !list.length;
+      repos.hidden = !list.length || d.showRepos === false;
       for (const r of list) {
         const a = document.createElement('a');
         a.href = repoUrl(r); a.target = '_blank'; a.rel = 'noreferrer'; a.className = 'gh-chip';
         a.textContent = r.split('/')[1]; a.title = r;
         repos.append(a);
       }
-      const wantFeed = () => d.showActivity !== false && (card?.getBoundingClientRect().height || 0) > 260;
+      const wantFeed = () => d.showActivity !== false && !d.showCommits && w.size === '4x4'; // recent commits replace the generic push list
 
       function draw() {
         if (!graph) return;
@@ -738,12 +758,15 @@ export const extraWidgets = {
         const lastDow = new Date(last.date + 'T00:00').getDay();
         const n = (weeks - 1) * 7 + lastDow + 1;
         const shown = graph.days.slice(-n);
+        if (!shown.length) return;
         grid.style.setProperty('--cell', cell + 'px');
         grid.style.setProperty('--gap', gap + 'px');
         grid.style.gridTemplateColumns = `repeat(${weeks}, var(--cell))`;
-        grid.replaceChildren(...shown.map((x) => {
+        const start = new Date(shown[0].date + 'T00:00').getDay();
+        grid.replaceChildren(...shown.map((x, index) => {
           const i = document.createElement('i');
           i.className = 'l' + Math.min(4, x.level);
+          if (!index) i.style.gridRowStart = String(start + 1);
           i.title = x.count != null ? `${x.date}: ${x.count}` : x.date; // counts only where GitHub gave them
           return i;
         }));
@@ -755,7 +778,8 @@ export const extraWidgets = {
         src.hidden = false;
         src.textContent = signedIn ? 'Signed in' : 'Public';
         src.title = signedIn ? 'Counts from your own GitHub account, including private contributions you chose to count' : 'Public data only: private contributions are not included';
-        $('.gh-sub').textContent = signedIn ? 'contributions in the last year' : 'public contributions in the last year';
+        $('.gh-sub').title = signedIn ? 'Contributions in the last year' : 'Public contributions in the last year';
+        $('.gh-sub').textContent = w.size === '4x2' ? 'contributions' : 'contributions this year';
         upd.textContent = graph.at ? `Updated ${new Date(graph.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${graph.offline ? ' · offline' : ''}` : '';
         if (graph.user) { who = graph.user; paintUser(); }
         $('.gh-foot').hidden = false;
@@ -782,6 +806,35 @@ export const extraWidgets = {
         }
         if (events?.error) { const li = document.createElement('li'); li.className = 'gh-empty'; li.textContent = events.error; feed.append(li); }
       }
+      const extras = $('.gh-extra');
+      function section(title, { items = [], total, incomplete, error } = {}, signed = false) {
+        const block = document.createElement('section');
+        const head = document.createElement('h3');
+        const name = document.createElement('span');
+        name.textContent = title + (Number.isFinite(total) ? ` · ${total}` : '');
+        head.append(name);
+        if (signed) {
+          const badge = document.createElement('small');
+          badge.textContent = 'Signed in';
+          head.append(badge);
+        }
+        block.append(head);
+        for (const item of items.slice(0, w.size === '4x2' ? 2 : 5)) {
+          const link = document.createElement('a');
+          link.href = item.url; link.target = '_blank'; link.rel = 'noreferrer';
+          link.textContent = item.title || `${item.text} · ${item.repo}`;
+          link.title = item.repo;
+          block.append(link);
+        }
+        if (error || incomplete || !items.length) {
+          const message = document.createElement('p');
+          message.textContent = error || (incomplete ? 'GitHub returned partial results.' : 'No results.');
+          block.append(message);
+        }
+        extras.hidden = false;
+        extras.append(block);
+      }
+
       function fail(e) {
         if (gone || !body.isConnected) return;
         if (graph) { upd.textContent = scrub(e.message); return; } // keep showing the last good data
@@ -791,34 +844,64 @@ export const extraWidgets = {
         if (!box) { setup(''); box = body.querySelector('.gh-setup'); }
         box.querySelector('p').textContent = scrub(e.message);
         box.querySelector('button').textContent = e.kind === 'rate' || e.kind === 'offline' ? 'Try again' : 'Check settings';
-        box.querySelector('button').onclick = e.kind === 'rate' || e.kind === 'offline' ? () => { box.remove(); body.querySelector('.gh').hidden = false; load(true); } : () => api.connect?.();
+        box.querySelector('button').onclick = e.kind === 'rate' || e.kind === 'offline' ? () => api.refresh() : () => api.connect?.();
       }
       async function load(force = false) {
         refreshBtn.classList.add('spin');
         try {
           const token = await getToken();
+          if (gone) return;
           signedIn = !!token;
           if (!token && !d.user) { setup('See your contribution graph and recent activity.'); return; }
-          graph = token ? await signedInGraph(token, { force }) : await publicGraph(d.user, { force });
-          if (gone || !body.isConnected) return;
-          paint();
-          if (graph.error) upd.textContent = scrub(graph.error);
-        } catch (e) { fail(e); }
-        try {
-          if (who && d.showActivity !== false && wantFeed()) { events = await publicEvents(who, { force }); }
-        } catch (e) { events = { items: [], error: scrub(e.message) }; }
-        if (!gone && body.isConnected) paintFeed();
-        refreshBtn.classList.remove('spin');
+          try {
+            const next = token ? await signedInGraph(token, { force }) : await publicGraph(d.user, { force });
+            if (gone || !body.isConnected) return;
+            if (!next.days.length) throw new Error('GitHub did not return contribution days.');
+            graph = next;
+            await api.featureStyles();
+            if (gone) return;
+            paint();
+            if (graph.error) upd.textContent = scrub(graph.error);
+          } catch (e) { fail(e); }
+          if (gone || !extras.isConnected) return;
+          extras.replaceChildren();
+          extras.hidden = true;
+          if (who && (wantFeed() || d.showCommits)) {
+            try { events = await publicEvents(who, { force }); }
+            catch (e) { events = { items: [], error: scrub(e.message) }; }
+          }
+          if (gone) return;
+          paintFeed();
+          if (d.showCommits) section('Recent commits', { items: events?.commits, error: events?.error });
+          for (const [key, title, enabled] of [
+            ['pulls', 'Open pull requests', d.showPulls], ['issues', 'Assigned issues', d.showIssues],
+          ]) {
+            if (!enabled) continue;
+            let data = { error: 'Connect GitHub with a token to show this section.' };
+            if (token && graph?.source === 'signed-in') {
+              try { data = await signedActivity(token, graph.user, key, { force }); }
+              catch (e) { data = { error: scrub(e.message) }; }
+            }
+            if (!gone) section(title, data, !!token && graph?.source === 'signed-in');
+          }
+        } finally { refreshBtn.classList.remove('spin'); }
       }
+      const refresh = (force = false) => {
+        pending ??= load(force).finally(() => { pending = null; });
+        return pending;
+      };
       refreshBtn.addEventListener('click', () => {
-        if (Date.now() - (w._lastManual || 0) < MIN_MANUAL_GAP) return; // be kind to GitHub's limits
+        if (pending || Date.now() - (w._lastManual || 0) < MIN_MANUAL_GAP) return;
         w._lastManual = Date.now();
-        load(true);
+        refresh(true);
       });
-      const ro = new ResizeObserver(() => { if (!body.isConnected) { gone = true; ro.disconnect(); return; } draw(); paintFeed(); if (wantFeed() && !events && who) load(false); });
+      const ro = new ResizeObserver(draw);
       ro.observe(grid);
-      const force = !!w._force; delete w._force;
-      load(force);
+      const force = !!w._force && Date.now() - (w._lastManual || 0) >= MIN_MANUAL_GAP;
+      delete w._force;
+      if (force) w._lastManual = Date.now();
+      refresh(force);
+      return () => { gone = true; ro.disconnect(); };
     },
     connect: {
       title: 'GitHub',
@@ -849,8 +932,8 @@ export const extraWidgets = {
         getToken().then((t) => { box.querySelector('.wcn-tkoff').hidden = !t; if (t) box.querySelector('.wcn-auth summary').textContent = 'Signed-in counts: on'; });
         setTimeout(() => q('user').focus(), 50);
         box.querySelector('.wcn-tkgo').addEventListener('click', async () => {
-          try { const t = q('token').value.trim(); await setToken(t); q('token').value = ''; await signedInGraph(t, { force: true }); say('Token saved. Signed-in counts are on.', false); box.querySelector('.wcn-tkoff').hidden = false; }
-          catch (e) { await clearToken(); say(scrub(e.message)); }
+          try { const t = q('token').value.trim(); await setToken(t); q('token').value = ''; say('Token saved. Signed-in counts are on.', false); box.querySelector('.wcn-tkoff').hidden = false; }
+          catch (e) { say(scrub(e.message)); }
         });
         box.querySelector('.wcn-tkoff').addEventListener('click', async () => { await clearToken(); try { localStorage.removeItem('ghc:graph:@viewer'); } catch { /* none */ } box.querySelector('.wcn-tkoff').hidden = true; say('Token removed. Only public data will be shown.', false); });
         const submit = async () => {
@@ -860,8 +943,12 @@ export const extraWidgets = {
           if (name && !validUser(name)) { say('That doesn’t look like a GitHub username.'); return; }
           go.disabled = true; go.textContent = 'Checking…';
           try { if (name && !hasToken) await publicGraph(name, { force: true }); } catch (e) { go.disabled = false; go.textContent = 'Save'; say(scrub(e.message)); return; }
+          const repos = parseRepos(q('repos').value);
+          if (q('repos').value.trim() && !repos.length) {
+            go.disabled = false; go.textContent = 'Save'; say('Enter up to four owner/repo names or GitHub repository links.'); return;
+          }
           d.user = name || d.user;
-          d.repos = parseRepos(q('repos').value);
+          d.repos = repos;
           done();
         };
         go.addEventListener('click', submit);
@@ -876,6 +963,10 @@ export const extraWidgets = {
       { label: 'Activity', get: () => w.data.showActivity !== false, set: (v) => { w.data.showActivity = v; } },
     ],
     settings: (w) => [
+      { label: 'Recent commits', get: () => !!w.data.showCommits, set: (v) => { w.data.showCommits = v; } },
+      { label: 'Open pull requests', get: () => !!w.data.showPulls, set: (v) => { w.data.showPulls = v; } },
+      { label: 'Assigned issues', get: () => !!w.data.showIssues, set: (v) => { w.data.showIssues = v; } },
+      { label: 'Favorite repositories', get: () => w.data.showRepos !== false, set: (v) => { w.data.showRepos = v; } },
       {
         actions: [
           { label: 'Refresh now', run: () => { w._force = true; } },

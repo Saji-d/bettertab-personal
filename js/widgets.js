@@ -18,6 +18,7 @@
 import { uiConfirm } from './ui-dialog.js';
 import * as P from './pinterest.js';
 import { extraWidgets } from './widgets-more.js';
+import { focusWidget } from './focus.js';
 import { teamWidgets } from './team-widgets.js';
 import { googleWidgets } from './google-widget.js';
 import { fmtTime, use24 } from './timefmt.js';
@@ -647,6 +648,58 @@ const pinMemo = new Map(); // widget id -> last pins, so a settings change redra
 
 Object.assign(WIDGET_TYPES, extraWidgets, teamWidgets, googleWidgets);
 
+let featureStyles;
+export function loadFeatureStyles() {
+  featureStyles ??= new Promise((resolve) => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = new URL('../css/features.css', import.meta.url);
+    link.onload = resolve;
+    link.onerror = () => { featureStyles = undefined; link.remove(); resolve(); };
+    document.head.append(link);
+  });
+  return featureStyles;
+}
+
+const svg = (body) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+const FEATURE_ICONS = {
+  projects: svg('<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v7.3a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>'),
+  hours: svg('<circle cx="12" cy="13.5" r="7"/><path d="M12 9.5v4l2.6 1.6M9.5 3h5"/>'),
+  snippets: svg('<path d="M9 4.5C7 4.5 6.5 5.5 6.5 7v2.2c0 1.3-.7 2.3-2 2.8 1.3.5 2 1.5 2 2.8V17c0 1.5.5 2.5 2.5 2.5M15 4.5c2 0 2.5 1 2.5 2.5v2.2c0 1.3.7 2.3 2 2.8-1.3.5-2 1.5-2 2.8V17c0 1.5-.5 2.5-2.5 2.5"/>'),
+  toolbox: svg('<path d="M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5M13.5 5l-3 14"/>'),
+};
+
+function lazyWidget(id, name, description, size, load) {
+  return {
+    name, description, size, icon: FEATURE_ICONS[id],
+    sizes: ['4x2', '4x4'],
+    create: () => ({}),
+    mount(body) {
+      body.classList.add('btf-widget-body');
+      let panel, disposed = false;
+      body.textContent = 'Loading…';
+      Promise.all([load(), loadFeatureStyles()]).then(([{ widget }]) => {
+        if (disposed) return;
+        body.replaceChildren();
+        panel = widget.render(body);
+        return panel.ready;
+      }).catch(() => {
+        if (!disposed) body.textContent = 'Could not open this widget. Try disabling and re-enabling it in Widget library.';
+      });
+      return () => { disposed = true; panel?.close(); };
+    },
+  };
+}
+
+Object.assign(WIDGET_TYPES, {
+  'focus-task': focusWidget(extraWidgets.pomodoro),
+  projects: lazyWidget('projects', 'Projects', 'Keep your project shortcuts together.', '4x2', () => import('./projects.js')),
+  hours: lazyWidget('hours', 'Work hours', 'Track time by company and project.', '4x4', () => import('./hours.js')),
+  snippets: lazyWidget('snippets', 'Snippets and prompts', 'Save reusable text and prompts.', '4x4', () => import('./snippets.js')),
+  toolbox: lazyWidget('toolbox', 'Developer toolbox', 'Format and convert data locally.', '4x4', () => import('./toolbox.js')),
+});
+
+
 WIDGET_TYPES.pinterest = {
   name: 'Pinterest',
   description: 'Fresh pins from boards or accounts you pick.',
@@ -1122,7 +1175,9 @@ export function createWidgetLayer({ layer, toolbar, getList, getMode, save, getB
   }
 
   function anchor(w, size, g, hint = w.layoutHint) {
-    const left = (hint?.side ?? w.dock) === 'left';
+    const side = hint?.side ?? w.dock;
+    if (side === 'center') return { x: (g.viewport.width - size.width) / 2, y: (g.bounds.top + g.bounds.bottom - size.height) / 2 };
+    const left = side === 'left';
     return {
       x: left ? g.bounds.left : g.bounds.right - size.width,
       y: g.bounds.top + (hint?.row ?? 0) * g.pitch,
@@ -1130,6 +1185,7 @@ export function createWidgetLayer({ layer, toolbar, getList, getMode, save, getB
   }
 
   function placements(list, g, record = layout()) {
+    list = list.filter((w) => !w.libraryDisabled);
     const oldGrid = !record.resetAt && list.some(needsLegacyGrid)
       ? legacyGrid(g.bounds, list, g.viewport) : null;
     const items = list.map((w) => {
@@ -1206,7 +1262,9 @@ export function createWidgetLayer({ layer, toolbar, getList, getMode, save, getB
     el.innerHTML = `<header class="w-head" title="Right-click for settings"><span class="w-icon">${type.icon}</span><span class="w-name"></span><span class="w-count"></span></header><div class="w-body"></div>`;
     el.querySelector('.w-name').textContent = w.data.title || type.name;
     const count = el.querySelector('.w-count');
-    type.mount(el.querySelector('.w-body'), w, {
+    if (['meetings', 'calendar', 'focus-task'].includes(w.type)) loadFeatureStyles();
+    el.disposeWidget = type.mount(el.querySelector('.w-body'), w, {
+      featureStyles: loadFeatureStyles,
       save, settings: getSettings, apps,
       setCount: (t) => { count.textContent = t; },
       openSettings: () => openConnect(w), // empty states ('Choose cities' etc.) open Settings
@@ -1236,6 +1294,7 @@ export function createWidgetLayer({ layer, toolbar, getList, getMode, save, getB
     if (!old) return;
     const el = build(w);
     if (!el) return;
+    old.disposeWidget?.();
     old.replaceWith(el);
     mounted.set(w.id, el);
     render();
@@ -1617,7 +1676,7 @@ export function createWidgetLayer({ layer, toolbar, getList, getMode, save, getB
     if (mode !== activeMode) {
       activeMode = mode;
       editing = false;
-      showShelf = false;
+      showShelf = mode === 'focus' && compact();
       needsReset = true;
     }
     if (locked() || compact() || layer.classList.contains('hidden-widgets')) editing = false;
@@ -1626,14 +1685,14 @@ export function createWidgetLayer({ layer, toolbar, getList, getMode, save, getB
       else return; // finish against fresh geometry, without remounting a captured pointer
     }
     if (needsReset) {
-      for (const el of mounted.values()) el.remove();
+      for (const el of mounted.values()) { el.disposeWidget?.(); el.remove(); }
       mounted.clear();
       needsReset = false;
     }
-    const list = getList().filter((w) => isKnownWidget(w?.type));
+    const list = getList().filter((w) => isKnownWidget(w?.type) && !w.libraryDisabled);
     list.forEach(applySize);
     const ids = new Set(list.map((w) => w.id));
-    for (const [id, el] of mounted) if (!ids.has(id)) { el.remove(); mounted.delete(id); }
+    for (const [id, el] of mounted) if (!ids.has(id)) { el.disposeWidget?.(); el.remove(); mounted.delete(id); }
     const g = geometry();
     const { placed, overflow } = compact()
       ? { placed: new Map(), overflow: list.map((w) => w.id) }
@@ -1781,7 +1840,7 @@ export function createWidgetLayer({ layer, toolbar, getList, getMode, save, getB
     addEventListener('pointercancel', finish, opts);
   }
 
-  const { button, panel, edit, lock, snap, reset, overflowButton } = toolbar;
+  const { button, panel, edit, lock, snap, reset, overflowButton, library } = toolbar;
   function syncToolbar(overflow) {
     button.classList.toggle('layout-active', editing);
     edit.textContent = editing ? 'Done editing' : 'Edit Layout';
@@ -1806,7 +1865,7 @@ export function createWidgetLayer({ layer, toolbar, getList, getMode, save, getB
     if (!panel.contains(e.target) && !button.contains(e.target)) openPanel(false);
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || (panel.hidden && !editing && !showShelf)) return;
+    if (e.defaultPrevented || document.querySelector('dialog[open]') || e.key !== 'Escape' || (panel.hidden && !editing && !showShelf)) return;
     if (drag) { drag.cancel(); return; }
     openPanel(false);
     editing = false;
@@ -1976,13 +2035,39 @@ export function createWidgetLayer({ layer, toolbar, getList, getMode, save, getB
     el?.querySelector('input')?.focus();
   }
 
+  const enabled = (type) => getList().some((w) => w.type === type && !w.libraryDisabled);
+  function setEnabled(type, value) {
+    const copies = getList().filter((w) => w.type === type);
+    if (value && !copies.length) { add(type); return; }
+    for (const widget of copies) {
+      if (value) delete widget.libraryDisabled;
+      else widget.libraryDisabled = true;
+    }
+    save();
+    render();
+  }
+
+  let libraryOpen = false;
+  async function openLibrary(mode) {
+    if (libraryOpen || document.querySelector('.btf-library[open]')) return;
+    libraryOpen = true;
+    openPanel(false);
+    try {
+      const [{ openWidgetLibrary }] = await Promise.all([import('./widget-library.js'), loadFeatureStyles()]);
+      openWidgetLibrary({ types: WIDGET_TYPES, enabled, setEnabled, mode });
+    } finally { libraryOpen = false; }
+  }
+  library.addEventListener('click', () => openLibrary(library.dataset.mode));
+
   // Keep watching can reserve more room only if every currently placed widget still fits.
   function fitsAbove(bottom) {
     return Array.from(visibleRects.values()).every((rect) => rect.y + rect.height <= bottom + 1);
   }
 
   return {
-    render, add, seed, fitsAbove, setFree, freeMode, locked,
+    render, add, seed, fitsAbove, setFree, freeMode, locked, enabled, setEnabled, openLibrary,
+    make: newWidget, editLayout: () => { if (!edit.disabled) edit.click(); },
+    toggleLock: () => lock.click(),
     loadLayouts: layoutStore.load,
     reset: () => { needsReset = true; render(); },
   };

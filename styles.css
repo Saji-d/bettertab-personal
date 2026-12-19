@@ -297,7 +297,7 @@ body.night .dock:hover, body.night .dock:focus-within { opacity: 1; }
 .empty b { color: #fff; font-weight: 600; }
 
 .dock-wrap .tip {
-  position: absolute; bottom: 0; left: 50%;
+  position: absolute; bottom: 0; left: 50%; z-index: 30; /* above the search bar (z 6) and its suggestions */
   translate: -50% 0;
   pointer-events: none;
 }
@@ -1228,7 +1228,7 @@ body.dragging-widget { user-select: none; cursor: grabbing; }
   position: relative; align-self: center; z-index: 6;
   width: min(42rem, calc(100vw - 32px));
   display: flex; flex-direction: column; align-items: center;
-  margin-bottom: clamp(21px, 3vh, 40px); pointer-events: auto;
+  margin-bottom: clamp(52px, 6vh, 66px); pointer-events: auto; /* room for the dock name label */
 }
 .search[hidden] { display: none; }
 .sr-bar {
@@ -2604,7 +2604,14 @@ body.wall-light-bottom .continue-label { transition: color .5s ease, opacity .3s
 .cal-other b, .cal-other em { font-style: normal; color: rgba(255,255,255,.9); }
 
 /* ---------- built-in wallpapers cut out with a mask (the hills in front of the clock) ---------- */
-.wall-fg { -webkit-mask-size: cover; mask-size: cover; -webkit-mask-position: 50% 42%; mask-position: 50% 42%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; }
+.wall-fg {
+  /* layer 1: the cut-out (or fully opaque); layers 2 and 3: holes for the date and greeting (set in app.js) */
+  mask-image: var(--fg-mask, linear-gradient(#000, #000)), linear-gradient(#000, #000), linear-gradient(#000, #000);
+  mask-size: cover, var(--dh-w, 0px) var(--dh-h, 0px), var(--gh-w, 0px) var(--gh-h, 0px);
+  mask-position: 50% 42%, var(--dh-x, 0px) var(--dh-y, 0px), var(--gh-x, 0px) var(--gh-y, 0px);
+  mask-repeat: no-repeat;
+  mask-composite: subtract, add;
+}
 
 /* ---------- clock colour (Settings → Clock) ---------- */
 /* A chosen colour wins over the automatic dark text for light wallpapers. The clock runs from a
