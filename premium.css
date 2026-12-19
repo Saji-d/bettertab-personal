@@ -422,3 +422,9 @@ body.tb-no-widgets #layoutBtn { margin-left: auto; }
 .todo-empty-message { margin: 6px 0; }
 .w-shelf { gap: 16px; }
 .todo-widget:has(.todo-add:not([hidden])) .todo-empty-message { display: none; }
+
+/* Keep foreground text defined where a wallpaper has both bright and dark areas. */
+body:not(.clock-dark, .clock-tint, .clock-mini) .clock {
+  filter: drop-shadow(0 1px 2px rgba(5,9,16,.55)) drop-shadow(0 4px 12px rgba(5,9,16,.45));
+}
+.round-btn[aria-pressed="true"] { background: color-mix(in srgb, var(--bt-surface) 80%, #637084); }
