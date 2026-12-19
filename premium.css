@@ -1,0 +1,220 @@
+/* =====================================================================
+   BetterTab Personal: design tokens and the premium dark-glass layer.
+   Loaded after styles.css. Every value here is a token, so a look can be
+   changed in one place. Nothing in this file animates by itself.
+   ===================================================================== */
+
+:root {
+  /* ---- colour: graphite, midnight, near-black ---- */
+  --bt-ink-0: #05070b;
+  --bt-ink-1: #0a0e14;
+  --bt-ink-2: #10151d;
+  --bt-ink-3: #171d27;
+  --bt-midnight: #0d1524;
+  --bt-surface: rgba(14, 18, 26, .50);          /* floating glass */
+  --bt-surface-2: rgba(12, 16, 23, .72);        /* panels, menus */
+  --bt-surface-hover: rgba(255, 255, 255, .07);
+  --bt-border: rgba(255, 255, 255, .085);
+  --bt-border-2: rgba(255, 255, 255, .14);
+  --bt-hairline: inset 0 1px 0 rgba(255, 255, 255, .06);
+  --bt-text: #eef1f6;
+  --bt-text-2: rgba(226, 232, 243, .66);
+  --bt-text-3: rgba(226, 232, 243, .42);
+  --bt-accent: #8da4cf;                          /* replaced by a muted wallpaper tone at runtime */
+  --bt-danger: #f0877e;
+
+  /* ---- space (4px base) ---- */
+  --bt-s1: 4px; --bt-s2: 8px; --bt-s3: 12px; --bt-s4: 16px; --bt-s5: 24px; --bt-s6: 32px; --bt-s7: 48px;
+
+  /* ---- radius ---- */
+  --bt-r-xs: 8px; --bt-r-sm: 12px; --bt-r-md: 16px; --bt-r-lg: 22px; --bt-r-pill: 999px;
+
+  /* ---- type ---- */
+  --bt-font: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --bt-fs-xs: 11.5px; --bt-fs-sm: 13px; --bt-fs-md: 14.5px; --bt-fs-lg: 17px;
+  --bt-tracking: -.011em;
+  --bt-tracking-tight: -.022em;
+
+  /* ---- elevation ---- */
+  --bt-shadow-1: 0 2px 10px rgba(0, 0, 0, .22);
+  --bt-shadow-2: 0 12px 36px rgba(0, 0, 0, .32);
+  --bt-shadow-3: 0 28px 80px rgba(0, 0, 0, .46);
+
+  /* ---- blur ---- */
+  --bt-blur: blur(22px) saturate(140%);
+
+  /* ---- motion: scaled by the Motion setting ---- */
+  --bt-dur-1: 140ms; --bt-dur-2: 240ms; --bt-dur-3: 420ms;
+  --bt-ease: cubic-bezier(.2, .8, .2, 1);
+  --bt-ease-soft: cubic-bezier(.4, 0, .2, 1);
+
+  /* ---- map the original variables onto the tokens, so everything inherits the look ---- */
+  --glass: var(--bt-surface);
+  --glass-strong: var(--bt-surface-2);
+  --stroke: var(--bt-border);
+  --text: var(--bt-text);
+  --muted: var(--bt-text-2);
+  --accent: var(--bt-accent);
+  --tile-radius: calc(var(--tile) * .235);
+}
+body[data-motion="off"] { --bt-dur-1: 1ms; --bt-dur-2: 1ms; --bt-dur-3: 1ms; }
+body[data-motion="enhanced"] { --bt-dur-1: 180ms; --bt-dur-2: 320ms; --bt-dur-3: 560ms; }
+
+body {
+  font-family: var(--bt-font);
+  letter-spacing: var(--bt-tracking);
+  font-feature-settings: 'cv11', 'ss03', 'tnum' 0;
+  background: var(--bt-ink-1);
+}
+
+/* ---------- focus: always visible, always the same ---------- */
+:focus-visible { outline: 2px solid var(--bt-accent); outline-offset: 2px; }
+.tile:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--bt-ink-1), 0 0 0 4px var(--bt-accent), 0 10px 30px rgba(0, 0, 0, .4); }
+
+/* ---------- wallpaper: dim, saturation, contrast and parallax ---------- */
+.wall {
+  filter: blur(calc(var(--wall-blur, 0) * 1px)) saturate(var(--wall-sat, 1)) contrast(var(--wall-contrast, 1)) brightness(calc(1 - var(--wall-dim, 0)));
+  transform: translate3d(calc(var(--px, 0) * -6px), calc(var(--py, 0) * -4px), 0) scale(calc(1.02 + var(--wall-blur, 0) * .006));
+  transition: opacity 1.05s var(--bt-ease), filter .3s ease, transform .5s var(--bt-ease-soft);
+}
+.wall-fg { transform: translate3d(calc(var(--px, 0) * -11px), calc(var(--py, 0) * -7px), 0) scale(calc(1.02 + var(--wall-blur, 0) * .006)); }
+/* a soft, deep vignette: keeps type readable on any picture without a visible overlay */
+.sky-shade {
+  background:
+    radial-gradient(120% 80% at 50% 0%, rgba(5, 8, 14, .30), transparent 60%),
+    linear-gradient(to bottom, rgba(5, 8, 14, .22), transparent 26%),
+    linear-gradient(to top, rgba(5, 8, 14, .38), transparent 34%);
+}
+
+/* ---------- clock and greeting ---------- */
+.clock {
+  font-family: var(--clock-font, Inter, sans-serif);
+  font-size: calc(max(150px, var(--wall-h, 100vh) * .35) * var(--clock-scale, 1) * var(--clock-fs, .86));
+  opacity: var(--clock-opacity, 1);
+  letter-spacing: -.035em;
+  transition: opacity var(--bt-dur-2) var(--bt-ease-soft), font-size var(--bt-dur-2) var(--bt-ease);
+}
+.clock-sec {
+  display: inline-block; width: 0; overflow: visible; white-space: nowrap;
+  font-size: .2em; margin-left: .2em; vertical-align: .62em; opacity: .5; letter-spacing: 0;
+  -webkit-text-fill-color: currentColor;
+}
+.date {
+  font-weight: 500; letter-spacing: .005em; color: rgba(255, 255, 255, .86);
+  text-shadow: 0 1px 14px rgba(0, 0, 0, .45);
+  opacity: var(--clock-opacity, 1);
+}
+#greetText { color: rgba(255, 255, 255, .96); font-weight: 600; letter-spacing: var(--bt-tracking); }
+.greet-sep { opacity: .45; margin: 0 .55em; }
+body.no-greeting #greetText, body.no-greeting .greet-sep, body.no-date .greet-sep { display: none; }
+#greetText:empty, #greetText:empty + .greet-sep { display: none; }
+body.no-date #greetText:not(:empty) + .greet-sep { display: none; }
+
+/* ---------- top bar ---------- */
+.profiles, .round-btn {
+  background: var(--bt-surface); border-color: var(--bt-border);
+  backdrop-filter: var(--bt-blur); -webkit-backdrop-filter: var(--bt-blur);
+  box-shadow: var(--bt-shadow-1), var(--bt-hairline);
+}
+.profiles button { font-weight: 550; letter-spacing: var(--bt-tracking); color: var(--bt-text-2); font-size: 13px; }
+.profiles button:hover { color: var(--bt-text); background: transparent; }
+.profiles button[aria-pressed="true"], .profiles button[aria-pressed="true"]:hover { color: var(--bt-text); }
+.pill-thumb { background: rgba(255, 255, 255, .13); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .10), 0 1px 6px rgba(0, 0, 0, .25); }
+.round-btn:hover { background: var(--bt-surface-hover); transform: none; }
+.round-btn[aria-pressed="true"] { background: rgba(255, 255, 255, .15); color: var(--bt-text); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); }
+
+/* ---------- dock ---------- */
+.dock {
+  background: var(--bt-surface); border-color: var(--bt-border);
+  backdrop-filter: var(--bt-blur); -webkit-backdrop-filter: var(--bt-blur);
+  box-shadow: var(--bt-shadow-2), var(--bt-hairline);
+}
+.tile img { background: var(--bt-ink-2); box-shadow: 0 6px 16px rgba(0, 0, 0, .34), inset 0 0 0 1px rgba(255, 255, 255, .05); }
+.tile.util { background: rgba(255, 255, 255, .06); border-color: var(--bt-border); color: var(--bt-text-2); }
+.tile.util:hover, .tile.util:focus-visible { background: rgba(255, 255, 255, .12); color: var(--bt-text); }
+
+/* magnification: the pointer sets --s and --dx (premium.js); only transform changes, so nothing reflows */
+body.dock-magnify .track { padding: 52px 18px 10px; margin: -52px -18px -10px; max-width: calc(var(--count) * var(--tile) + (var(--count) - 1) * var(--gap) + 44px); }
+body.dock-magnify .tile {
+  transform-origin: 50% 100%;
+  transform: translate3d(var(--dx, 0px), 0, 0) scale(var(--s, 1));
+  transition: transform 110ms var(--bt-ease), box-shadow var(--bt-dur-2) var(--bt-ease);
+  will-change: transform;
+}
+body.dock-magnify .tile:hover, body.dock-magnify .tile:active { transform: translate3d(var(--dx, 0px), 0, 0) scale(var(--s, 1)); }
+body.dock-magnify .track:not(.magnifying) .tile { transition-duration: var(--bt-dur-2); }
+body:not(.dock-magnify) .tile:hover { transform: translateY(-3px) scale(1.05); }
+body[data-motion="off"] .tile:hover { transform: none; }
+
+/* auto-hide */
+.dock { transition: opacity var(--bt-dur-3) var(--bt-ease), transform var(--bt-dur-3) var(--bt-ease), min-width .45s var(--bt-ease); }
+body.dock-autohide:not(.dock-reveal) .dock:not(.open):not(:focus-within) { transform: translateY(calc(100% + 6vh)); opacity: 0; pointer-events: none; }
+
+/* tooltip, menus, dialogs */
+.tip { background: var(--bt-surface-2); border: 1px solid var(--bt-border); color: var(--bt-text); font-weight: 550; letter-spacing: var(--bt-tracking); box-shadow: var(--bt-shadow-2); backdrop-filter: var(--bt-blur); }
+.menu {
+  background: var(--bt-surface-2); border-color: var(--bt-border); border-radius: var(--bt-r-md);
+  box-shadow: var(--bt-shadow-3), var(--bt-hairline);
+  animation: bt-pop var(--bt-dur-1) var(--bt-ease);
+}
+.menu button { border-radius: var(--bt-r-xs); font-size: var(--bt-fs-sm); font-weight: 520; color: var(--bt-text); }
+.menu button:hover, .menu button:focus-visible { background: var(--bt-surface-hover); }
+.menu button.danger { color: var(--bt-danger); }
+@keyframes bt-pop { from { transform: translateY(4px) scale(.97); opacity: 0; } }
+
+/* ---------- search ---------- */
+.sr-bar {
+  background: var(--bt-surface); border-color: var(--bt-border);
+  backdrop-filter: var(--bt-blur); -webkit-backdrop-filter: var(--bt-blur);
+  box-shadow: var(--bt-shadow-2), var(--bt-hairline);
+}
+.search:not(.open) .sr-bar:hover { border-color: var(--bt-border-2); background: var(--bt-surface-2); }
+.search.open .sr-bar { box-shadow: var(--bt-shadow-3), var(--bt-hairline), 0 0 0 1px rgba(255, 255, 255, .04); }
+.sr-results, .sr-menu { background: var(--bt-surface-2); border-color: var(--bt-border); box-shadow: var(--bt-shadow-3), var(--bt-hairline); border-radius: var(--bt-r-lg); }
+.sr-app.sel, .sr-opt[aria-selected="true"] { background: rgba(255, 255, 255, .09); box-shadow: inset 0 0 0 1px var(--bt-border-2); }
+
+/* ---------- widgets ---------- */
+.widget {
+  background: var(--bt-surface); border-color: var(--bt-border);
+  backdrop-filter: var(--bt-blur); -webkit-backdrop-filter: var(--bt-blur);
+  box-shadow: var(--bt-shadow-1), var(--bt-hairline);
+  opacity: var(--w-opacity, 1);
+}
+
+/* ---------- settings ---------- */
+dialog.settings {
+  background: var(--bt-surface-2); border-color: var(--bt-border); border-radius: var(--bt-r-lg);
+  backdrop-filter: blur(36px) saturate(150%); -webkit-backdrop-filter: blur(36px) saturate(150%);
+  box-shadow: var(--bt-shadow-3), var(--bt-hairline);
+  font-family: var(--bt-font);
+}
+.s-section { border-radius: var(--bt-r-md); }
+.s-section.open { background: rgba(255, 255, 255, .035); }
+.toggle:checked { background: var(--bt-accent); }
+.toggle:checked::after { background: var(--bt-ink-0); }
+.btn.primary { background: var(--bt-text); color: var(--bt-ink-1); }
+.btn.primary:hover { background: #fff; }
+.btn.ghost { background: rgba(255, 255, 255, .07); }
+
+/* ---------- minimal mode (Alt+M): clock, search and the picture; the rest on hover ---------- */
+body.minimal .widget-layer, body.minimal .continue, body.minimal #weather, body.minimal .upd-note { opacity: 0; pointer-events: none; transition: opacity var(--bt-dur-3) var(--bt-ease); }
+body.minimal .topbar, body.minimal .dock { opacity: 0; transition: opacity var(--bt-dur-3) var(--bt-ease); }
+body.minimal .topbar:hover, body.minimal .topbar:focus-within, body.minimal .dock:hover, body.minimal .dock:focus-within { opacity: 1; }
+body.minimal .date { opacity: .0; }
+
+/* ---------- motion: Off, Subtle (default), Enhanced ---------- */
+body[data-motion="off"] *, body[data-motion="off"] *::before, body[data-motion="off"] *::after {
+  animation-duration: 1ms !important; animation-delay: 0s !important; transition-duration: 1ms !important; scroll-behavior: auto !important;
+}
+body[data-motion="off"] .time { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0s !important; transition-duration: 1ms !important; scroll-behavior: auto !important; }
+  .wall, .wall-fg { transform: scale(1.02) !important; }
+}
+body.doc-hidden *, body.doc-hidden *::before, body.doc-hidden *::after { animation-play-state: paused !important; }
+/* a gentle first-load fade; the search and dock are never held back by it */
+body[data-motion="subtle"] .topbar, body[data-motion="enhanced"] .topbar { animation: bt-fade var(--bt-dur-3) var(--bt-ease) both; }
+@keyframes bt-fade { from { opacity: 0; } }
+/* Enhanced only: the wallpaper breathes very slowly (paused whenever the tab is hidden) */
+body[data-motion="enhanced"] .wall:not(.wall-fg) { animation: bt-drift 48s ease-in-out infinite alternate; }
+@keyframes bt-drift { from { translate: 0 0; } to { translate: -8px -5px; } }
