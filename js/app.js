@@ -13,7 +13,7 @@ import { flip, exit, measure, play, reducedMotion } from './motion.js';
 import { openNotes, NOTES_ICON } from './notes.js';
 import { setClock24 } from './timefmt.js';
 import { loadGoogleAccounts } from './google-widget.js';
-import { greetingFor, applyPremiumStyle, applyAccent, bindMinimal, CLOCK_FONT_OPTIONS } from './premium.js';
+import { greetingFor, applyPremiumStyle, applyAccent, bindMinimal, scheduledMode, CLOCK_FONT_OPTIONS } from './premium.js';
 import { localIconFor, localIcon } from './local-icons.js';
 import { requestOrigins, hasOrigins, revokeOrigins, FEATURE_ORIGINS } from './perms.js';
 import { checkForUpdate, dismissUpdate, currentVersion, REPO } from './updates.js';
@@ -62,6 +62,8 @@ const DEFAULT_SETTINGS = {
   clockOpacity: 100,       // 20–100
   wallDim: 0, wallSat: 100, wallContrast: 100, // wallpaper dimming (0–70 %), saturation and contrast (50–150 %)
   wallRotate: 'off',       // 'off' | 'tab' | 'hourly' | 'daily': move to the next built-in picture
+  autoMode: false,         // Work on weekdays during work hours, Chill otherwise (off until you turn it on)
+  autoStart: '09:00', autoEnd: '18:00',
   parallax: false,         // the wallpaper drifts a few pixels with the pointer
   motion: 'subtle',        // 'off' | 'subtle' | 'enhanced'
   minimal: false,          // hides everything except clock, search and wallpaper (Alt+M)
@@ -124,7 +126,7 @@ function loadClock(st = state) {
 }
 
 // Settings that always stay the same in both modes, even with separate setups.
-const SHARED_KEYS = ['searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'searchHints', 'modesOn', 'splitModes', 'showAdvanced', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck'];
+const SHARED_KEYS = ['displayName', 'autoMode', 'autoStart', 'autoEnd', 'onlineIcons', 'updateInPlace', 'widgetDefaultLook', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'searchHints', 'modesOn', 'splitModes', 'showAdvanced', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck'];
 
 /**
  * Bring stored state up to date and line it up with the active mode:
@@ -137,6 +139,7 @@ function normalize(st) {
   const upgrading = !st.premiumV;
   if (upgrading) { // an install from before the premium layer keeps its look: Oswald clock, no greeting surprises
     st.legacyClockFont = 'oswald';
+    st.settings.showGreeting = false; // an upgraded install gets the greeting only if it turns it on
     st.settings.clockFont = st.settings.clockFont || 'oswald';
     for (const p of st.profiles || []) for (const c of Object.values(p.wallClocks || {})) c.clockFont = c.clockFont || 'oswald';
     for (const ms of Object.values(st.modeSettings || {})) ms.clockFont = ms.clockFont || 'oswald';
@@ -384,6 +387,7 @@ function tick() {
     if (sec) { const sp = document.createElement('span'); sp.className = 'clock-sec'; sp.textContent = sec; clockEl.append(sp); }
     dateEl.textContent = now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
     greetEl.textContent = st.showGreeting === false ? '' : greetingFor(st.displayName, now);
+    if (booted && now.getSeconds() < 2) autoCheck();
     document.title = 'New Tab';
     if (typeof fitTopbar === 'function') requestAnimationFrame(fitTopbar);
   }
@@ -521,8 +525,27 @@ function glideDockWidth(fromW) {
     updateArrows();
   }, 520);
 }
-async function switchMode(id) {
+// Time-based switching: a manual click wins until the schedule would change anyway.
+function autoTarget() {
+  if (!state.settings.autoMode) return null;
+  const sch = scheduledMode(new Date(), { start: state.settings.autoStart, end: state.settings.autoEnd });
+  const ov = state.autoOverride;
+  if (ov && Date.now() < ov.until) return null;
+  if (ov) delete state.autoOverride;
+  return state.profiles.some((p) => p.id === sch.mode) ? sch : null;
+}
+function autoCheck() {
+  const sch = autoTarget();
+  if (sch && sch.mode !== state.activeProfile && !switching && !document.querySelector('dialog[open]')) switchMode(sch.mode, { auto: true });
+}
+
+async function switchMode(id, { auto = false } = {}) {
   if (id === state.activeProfile || switching) return;
+  if (!auto && state.settings.autoMode) {
+    const sch = scheduledMode(new Date(), { start: state.settings.autoStart, end: state.settings.autoEnd });
+    if (sch.mode !== id) state.autoOverride = { until: sch.until.getTime() }; // you chose this: the schedule waits
+    else delete state.autoOverride;
+  }
   switching = true;
   setDrawer(false);
   const prev = state.activeProfile;
@@ -595,7 +618,7 @@ const dock = $('#dock');
 const tip = $('#tip');
 
 function iconSrc(app) {
-  if (app.builtin === 'notes') return NOTES_ICON;
+  if (app.builtin === 'notes') return 'assets/apps/notes.svg';
   if (!app.icon) return iconCache.get(app.id) || localIconFor(app.url) || letterTile(app.name);
   if (app.icon.kind === 'local') return app.icon.src;
   if (app.icon.kind === 'remote') return app.icon.url;
@@ -1824,6 +1847,13 @@ const SETTINGS = [
         render: (el) => { el.innerHTML = '<div class="s-label"><div class="s-title">Extra modes</div><div class="s-hint">Up to 5 modes in total, each with its own apps, wallpaper and widgets</div></div><div class="mode-list" id="modeList"></div>'; },
         refresh: renderModeList,
       },
+      {
+        type: 'toggle', key: 'autoMode', label: 'Switch by the clock', when: modesOn,
+        hint: 'Work on weekdays during the hours below, Chill otherwise. Off by default. If you switch by hand, the schedule waits until its next change.',
+        onChange: () => { delete state.autoOverride; autoCheck(); },
+      },
+      { type: 'text', key: 'autoStart', label: 'Work starts', placeholder: '09:00', when: () => modesOn() && state.settings.autoMode, onChange: () => autoCheck() },
+      { type: 'text', key: 'autoEnd', label: 'Work ends', placeholder: '18:00', when: () => modesOn() && state.settings.autoMode, onChange: () => autoCheck() },
       {
         type: 'toggle', label: 'Separate setups', advanced: true, when: modesOn,
         hint: 'Each mode keeps its own app bar, weather and night mode. Wallpapers and the clock are always separate.',
@@ -3084,6 +3114,16 @@ async function boot() {
   const got = await store.get('state');
   const firstNotes = !got.state?.notesAdded; // Notes was just added to the bar: keep that
   state = normalize(got.state?.profiles ? got.state : freshState());
+  { // time-based mode: pick it before anything draws, so there is no visible switch on open
+    const sch = autoTarget();
+    if (sch && sch.mode !== state.activeProfile) {
+      const prev = state.activeProfile;
+      stashClock(state);
+      state.activeProfile = sch.mode;
+      if (state.settings.splitModes) swapSettings(state, prev, sch.mode);
+      loadClock(state);
+    }
+  }
   if (state !== got.state || firstNotes) await store.set({ state });
   // Load every mode's icons before widgets draw, so app folders show real icons, not letters.
   await loadIcons(state.profiles.flatMap((p) => p.apps));
