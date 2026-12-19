@@ -1,0 +1,89 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>BetterTab wallpaper proofs</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0e131a; color: #d4dce5; font: 15px system-ui, sans-serif; padding: 26px; }
+  h1 { margin: 0 0 22px; font-weight: 550; font-size: 23px; letter-spacing: 0.02em; }
+  main { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  figure { margin: 0; }
+  .image { aspect-ratio: 16 / 9; position: relative; overflow: hidden; background: #101820; }
+  .image img { width: 100%; height: 100%; position: absolute; inset: 0; }
+  figcaption { padding-top: 7px; }
+  figcaption span { float: right; color: #99a9ba; font-size: 13px; }
+  .clock { position: absolute; inset: 16% 0 auto; text-align: center; font: 600 91px/1 system-ui; color: #e1e8ec; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; }
+</style>
+<main></main>
+<script type="module">
+  import { WALLPAPERS } from '../../js/wallpapers-catalog.js';
+  import { start, stop } from '../../js/anim-bg.js';
+  import { render } from './scenes.js';
+
+  window.renderWallpaper = async (id, width, depth, quality, includeForeground) => {
+    async function encode(canvas) {
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', quality));
+      return new Promise(resolve => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result.split(',')[1]);
+        reader.readAsDataURL(blob);
+      });
+    }
+    const { bg, fg } = render(id, width, depth);
+    return { bg: await encode(bg), fg: includeForeground && await encode(fg) };
+  };
+
+  window.proof = async (mode, width = 1920) => {
+    const title = document.createElement('h1');
+    title.textContent = { draft: 'BetterTab · wallpaper studies', depth: 'BetterTab · foreground proofs', final: 'BetterTab · wallpaper collection' }[mode];
+    const main = document.querySelector('main');
+    main.before(title);
+    for (const wall of WALLPAPERS.filter(wall => mode !== 'depth' || wall.fg)) {
+      const figure = document.createElement('figure');
+      figure.innerHTML = `<div class="image"></div><figcaption>${wall.name} <span>${wall.category}</span></figcaption>`;
+      const image = figure.firstChild;
+      if (mode === 'draft') {
+        image.append(render(wall.id, 480, Boolean(wall.fg)).bg);
+        image.lastChild.style.cssText = 'position: absolute; width: 100%; height: 100%';
+      } else {
+        const bg = new Image();
+        bg.src = '../../' + (wall.files[width] || wall.thumb);
+        image.append(bg);
+        await bg.decode();
+        if (mode === 'depth') {
+          const clock = document.createElement('div');
+          clock.className = 'clock';
+          clock.textContent = '10:24';
+          clock.style.top = { 'basalt-atrium': '10%', 'signal-array': '27%', 'harbor-zero': '25%' }[wall.id];
+          const fg = new Image();
+          fg.src = '../../' + wall.fg[width];
+          image.append(clock, fg);
+          await fg.decode();
+        }
+      }
+      main.append(figure);
+    }
+  };
+
+  window.showAnimationBackdrop = id => {
+    const wallpaper = WALLPAPERS.find(wall => wall.animated === id);
+    document.body.style.background = `#101820 url("../../${wallpaper.files[1920]}") 50% 42% / cover`;
+    document.body.style.minHeight = '100vh';
+  };
+
+  window.animationProof = id => {
+    window.showAnimationBackdrop(id);
+    const canvas = document.createElement('canvas');
+    document.body.append(canvas);
+    const ctx = canvas.getContext('2d');
+    const clear = ctx.clearRect.bind(ctx);
+    window.wallpaperFrameCount = 0;
+    ctx.clearRect = (...args) => {
+      window.wallpaperFrameCount++;
+      return clear(...args);
+    };
+    window.stopWallpaper = () => { stop(); canvas.remove(); };
+    start(canvas, id);
+    return [canvas.width, canvas.height];
+  };
+</script>
