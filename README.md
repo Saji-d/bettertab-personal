@@ -17,6 +17,13 @@ A private, dark and cinematic fork of [BetterTab](https://github.com/rahul-codes
 - **Motion**: Off, Subtle (default) or Enhanced; always off under `prefers-reduced-motion`.
 - **Privacy**: no install-time access to all sites; optional permissions asked one at a time; upstream auto-update off. See `docs/PRIVACY.md`.
 - Minimal mode (Alt+M), per-section reset buttons, Backup excludes tokens.
+- **Command palette** (Alt+K, configurable in Settings): apps, saved project links, snippets, commands, developer tools, a calculator and web search with a provider prefix. Loaded only when first opened.
+- **Widget library** (Layout → Widget library): enable or disable any widget per mode, including the new Projects, Work hours, Snippets and prompts, Developer toolbox, Meetings and Focus task widgets. New widgets are off until you add them and their code loads only then.
+- **Focus mode** (off by default; Settings → Modes): a quiet wallpaper, work shortcuts, one task and a timer, with its own layout and an Exit button.
+- **Meetings** (Calendar → Meetings or the Meetings widget): manual meetings converted to Local, Dhaka, Sydney and New York with `Intl`, a countdown and join links. Google Calendar is an opt-in that needs your own OAuth client ID.
+- **GitHub widget**: responsive in 4x2 and 4x4, with optional recent commits, open pull requests, assigned issues (signed in only), favourite repositories and streaks from the real graph.
+- **Brand-colour dock icons** on one consistent tile; dock name labels always draw above the search bar.
+- Details: `docs/FEATURES.md`, `docs/LAYOUT.md`, `docs/FEATURE-MODULES.md`, `docs/TESTING.md`.
 
 ## Install and reload
 
