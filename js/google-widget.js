@@ -7,6 +7,7 @@
 // on this computer ('gacc:list', left out of backups).
 import * as store from './store.js';
 import { note } from './quiet-errors.js';
+import { hasOrigins, requestOrigins, FEATURE_ORIGINS } from './perms.js';
 
 const CACHE = 'gacc:list';
 const CHECKED = 'gacc:at';  // when the list was last checked, shared by every open tab
@@ -70,6 +71,7 @@ export async function loadGoogleAccounts({ fresh = true, force = false } = {}) {
   const got = await store.get([CACHE, CHECKED]);
   const cached = got[CACHE] || [];
   if (!fresh) return cached;
+  if (!(await hasOrigins(FEATURE_ORIGINS.gmail))) return cached; // Gmail is optional: nothing is asked until you allow it
   if (!force && Date.now() - (got[CHECKED] || 0) < EVERY) return cached; // checked a moment ago
   inFlight ??= fetchGoogleAccounts().finally(() => { inFlight = null; });
   try { return await inFlight; } catch (e) { note('Gmail accounts not readable right now', e); return cached; }
@@ -176,6 +178,8 @@ export const googleWidgets = {
       const rb = body.querySelector('.gm-refresh');
       rb.addEventListener('click', async () => {
         if (rb.classList.contains('spin')) return;
+        // Gmail access is optional: the browser asks here, the first time you press Refresh.
+        if (!(await hasOrigins(FEATURE_ORIGINS.gmail)) && !(await requestOrigins(FEATURE_ORIGINS.gmail, ['declarativeNetRequestWithHostAccess']))) return;
         rb.classList.add('spin');
         await refresh(true);
         rb.classList.remove('spin');

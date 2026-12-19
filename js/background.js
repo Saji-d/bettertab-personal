@@ -45,3 +45,29 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   readGmailSlot(Number(msg.u) | 0).then(reply);
   return true; // reply comes later
 });
+
+/* ---------- Keep watching: content scripts exist only while you have allowed that site ----------
+   They are registered here, from permissions you granted in Settings, instead of being declared in
+   the manifest (which would grant access to those sites at install time). */
+const WATCH = {
+  prime: { matches: ['*://*.primevideo.com/*', '*://*.amazon.in/gp/video/*', '*://*.amazon.com/gp/video/*', '*://*.amazon.co.uk/gp/video/*', '*://*.amazon.de/gp/video/*', '*://*.amazon.ca/gp/video/*', '*://*.amazon.com.au/gp/video/*', '*://*.amazon.com.mx/gp/video/*', '*://*.amazon.co.jp/gp/video/*', '*://*.amazon.fr/gp/video/*', '*://*.amazon.es/gp/video/*', '*://*.amazon.it/gp/video/*'], js: ['js/watch-prime.js'] },
+  netflix: { matches: ['*://www.netflix.com/*'], js: ['js/watch-core.js', 'js/watch-netflix.js'] },
+  hotstar: { matches: ['*://*.hotstar.com/*', '*://*.jiohotstar.com/*'], js: ['js/watch-core.js', 'js/watch-hotstar.js'] },
+};
+
+async function syncWatchScripts() {
+  if (!chrome.scripting?.registerContentScripts) return;
+  try {
+    const have = new Set((await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id));
+    for (const [id, w] of Object.entries(WATCH)) {
+      const granted = await chrome.permissions.contains({ origins: w.matches });
+      const sid = 'watch-' + id;
+      if (granted && !have.has(sid)) await chrome.scripting.registerContentScripts([{ id: sid, matches: w.matches, js: w.js, runAt: 'document_idle', persistAcrossSessions: true }]);
+      else if (!granted && have.has(sid)) await chrome.scripting.unregisterContentScripts({ ids: [sid] });
+    }
+  } catch { /* leave things as they are; the next permission change tries again */ }
+}
+chrome.runtime.onInstalled.addListener(syncWatchScripts);
+chrome.runtime.onStartup.addListener(syncWatchScripts);
+chrome.permissions.onAdded.addListener(syncWatchScripts);
+chrome.permissions.onRemoved.addListener(syncWatchScripts);

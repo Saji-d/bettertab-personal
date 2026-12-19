@@ -1,67 +1,23 @@
 {
   "manifest_version": 3,
-  "name": "BetterTab",
-  "version": "1.0.1",
-  "description": "A TV-style new tab page with a clock behind the mountains and a dock of your own apps.",
+  "name": "BetterTab Personal",
+  "version": "1.1.0",
+  "description": "A private, dark, cinematic new tab: clock behind the scenery, a command-style search and a dock of your own apps.",
   "background": {
     "service_worker": "js/background.js"
   },
   "chrome_url_overrides": {
     "newtab": "newtab.html"
   },
-  "content_scripts": [
-    {
-      "matches": [
-        "*://*.primevideo.com/*",
-        "*://*.amazon.in/gp/video/*",
-        "*://*.amazon.com/gp/video/*",
-        "*://*.amazon.co.uk/gp/video/*",
-        "*://*.amazon.de/gp/video/*",
-        "*://*.amazon.ca/gp/video/*",
-        "*://*.amazon.com.au/gp/video/*",
-        "*://*.amazon.com.mx/gp/video/*",
-        "*://*.amazon.co.jp/gp/video/*",
-        "*://*.amazon.fr/gp/video/*",
-        "*://*.amazon.es/gp/video/*",
-        "*://*.amazon.it/gp/video/*"
-      ],
-      "js": [
-        "js/watch-prime.js"
-      ],
-      "run_at": "document_idle"
-    },
-    {
-      "matches": [
-        "*://www.netflix.com/*"
-      ],
-      "js": [
-        "js/watch-core.js",
-        "js/watch-netflix.js"
-      ],
-      "run_at": "document_idle"
-    },
-    {
-      "matches": [
-        "*://*.hotstar.com/*",
-        "*://*.jiohotstar.com/*"
-      ],
-      "js": [
-        "js/watch-core.js",
-        "js/watch-hotstar.js"
-      ],
-      "run_at": "document_idle"
-    }
-  ],
   "permissions": [
     "storage",
     "unlimitedStorage",
     "favicon",
-    "geolocation",
-    "identity",
-    "declarativeNetRequestWithHostAccess"
+    "scripting"
   ],
   "host_permissions": [
-    "<all_urls>"
+    "https://github.com/*",
+    "https://api.github.com/*"
   ],
   "icons": {
     "16": "assets/icon16.png",
@@ -70,6 +26,15 @@
     "128": "assets/icon128.png"
   },
   "content_security_policy": {
-    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
-  }
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+  },
+  "optional_permissions": [
+    "geolocation",
+    "identity",
+    "declarativeNetRequestWithHostAccess"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ]
 }
