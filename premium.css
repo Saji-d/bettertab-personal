@@ -428,3 +428,23 @@ body:not(.clock-dark, .clock-tint, .clock-mini) .clock {
   filter: drop-shadow(0 1px 2px rgba(5,9,16,.55)) drop-shadow(0 4px 12px rgba(5,9,16,.45));
 }
 .round-btn[aria-pressed="true"] { background: color-mix(in srgb, var(--bt-surface) 80%, #637084); }
+
+/* ---------- colour: utility tiles and settings sections use soft accents, not grey ---------- */
+#settingsBtn { color: #9db8ff; }
+#addBtn { color: #8fe3b0; }
+.tile.util:hover, .tile.util:focus-visible { color: #fff; }
+.sp-nav button[data-section] .s-icon { color: var(--sec, currentColor); }
+.sp-nav button[data-section=appearance] { --sec: #c4a5ff; }
+.sp-nav button[data-section=wallpaper] { --sec: #7fd0ff; }
+.sp-nav button[data-section=clock] { --sec: #ffcf7a; }
+.sp-nav button[data-section=search] { --sec: #8fb4ff; }
+.sp-nav button[data-section=appbar] { --sec: #7ee0b0; }
+.sp-nav button[data-section=command-palette] { --sec: #ff9fb8; }
+.sp-nav button[data-section=widgets] { --sec: #6fe0d4; }
+.sp-nav button[data-section=watching] { --sec: #ff8f8f; }
+.sp-nav button[data-section=weather] { --sec: #ffd36e; }
+.sp-nav button[data-section=modes] { --sec: #b7a4ff; }
+.sp-nav button[data-section=motion] { --sec: #8fe3a0; }
+.sp-nav button[data-section=privacy] { --sec: #7cc4ff; }
+.sp-nav button[data-section=data] { --sec: #ffb878; }
+.sp-nav button[data-section=about] { --sec: #aab9d4; }
