@@ -13,6 +13,7 @@ import { flip, exit, measure, play, reducedMotion } from './motion.js';
 import { openNotes, NOTES_ICON } from './notes.js';
 import { setClock24 } from './timefmt.js';
 import { loadGoogleAccounts } from './google-widget.js';
+import { requestOrigins, hasOrigins, FEATURE_ORIGINS } from './perms.js';
 import { checkForUpdate, dismissUpdate, currentVersion, REPO } from './updates.js';
 import { canUpdateInPlace, installUpdate, forgetFolder, folderName, JUST_UPDATED } from './updater.js';
 import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './palette.js';
@@ -40,14 +41,15 @@ const DEFAULT_SETTINGS = {
   widgetsShown: true,      // top-right button shows / hides widgets
   searchOn: true,          // search bar above the bar / Keep watching
   searchEngine: 'google',  // last service used in the search bar
-  watchOn: true,           // Keep watching row; off gives widgets more room
+  watchOn: false,          // Keep watching row (needs permission for each streaming site; off until you turn it on)
   watchInWork: false,      // Keep watching also in Work mode
-  continueWatching: true, // Keep watching: Prime Video
-  watchNetflix: true,      // Keep watching: Netflix
-  watchHotstar: true,      // Keep watching: JioHotstar
+  continueWatching: false, // Keep watching: Prime Video
+  watchNetflix: false,     // Keep watching: Netflix
+  watchHotstar: false,     // Keep watching: JioHotstar
   modesOn: true,           // false = one mode: no Chill/Work switcher
   splitModes: false,       // "Separate setups": Chill and Work keep their own settings
-  updateCheck: true,       // once a day, ask GitHub whether a newer BetterTab is out
+  updateInPlace: false,    // never let an upstream release overwrite this folder unless you switch this on
+  updateCheck: false,      // personal fork: no upstream update checks unless you switch this on
   weatherOn: false,        // off until you turn it on (it needs a location)
   weatherUnit: 'celsius',  // 'celsius' | 'fahrenheit'
   weatherLoc: null,        // null = not set yet, { auto: true } = my location, else a city { name, lat, lon }
@@ -1596,7 +1598,7 @@ const SETTINGS = [
     icon: ICON.watch,
     summary: () => {
       if (!watchShown()) return modesOn() ? `Off in ${profile().name}` : 'Off';
-      const on = WATCH_SERVICES.filter((svc) => state.settings[svc.setting] !== false).map((svc) => svc.name);
+      const on = WATCH_SERVICES.filter((svc) => state.settings[svc.setting] === true).map((svc) => svc.name);
       return on.length ? on.join(', ') : 'Off';
     },
     items: [
@@ -1615,13 +1617,20 @@ const SETTINGS = [
         onChange: () => renderContinue(),
       },
     ].concat(WATCH_SERVICES.map((svc) => ({
-      type: 'toggle', key: svc.setting, label: svc.name, advanced: true, when: () => watchShown(),
+      type: 'toggle', label: svc.name, when: () => watchShown(),
       hint: {
         prime: 'Your last show with time left',
         netflix: 'Artwork appears once you’ve browsed Netflix in this browser',
         hotstar: 'Best effort: JioHotstar’s pages change often',
       }[svc.id],
-      onChange: async (on) => { if (!on) await store.remove(watchKey(svc.id)); renderContinue(); },
+      // Each streaming site is optional: the browser asks for that site only when you turn it on.
+      get: () => state.settings[svc.setting] === true,
+      set: async (v) => {
+        if (v && !(await requestOrigins(FEATURE_ORIGINS[svc.id]))) { uiAlert({ title: 'Permission needed', message: `Keep watching can’t read ${svc.name} without your permission. It stays off.` }); return; }
+        state.settings[svc.setting] = v; save();
+        if (!v) await store.remove(watchKey(svc.id));
+      },
+      onChange: () => renderContinue(),
     }))),
   },
   {
@@ -1716,7 +1725,12 @@ const SETTINGS = [
         ],
       },
       {
-        type: 'buttons', label: 'Install here', when: () => canUpdateInPlace(),
+        type: 'toggle', key: 'updateInPlace', label: 'Allow “Update now” to replace files',
+        hint: 'Off in this personal copy, so an upstream release can never overwrite your changes. Merge upstream by hand (see docs/UPSTREAM-MERGE.md).',
+        when: () => canUpdateInPlace(),
+      },
+      {
+        type: 'buttons', label: 'Install here', when: () => canUpdateInPlace() && state.settings.updateInPlace === true,
         hint: () => (updateFolder ? `Updates install into your “${updateFolder}” folder. Update now installs the latest version from GitHub.` : 'Update now installs the latest version from GitHub. The first time, it asks for the folder BetterTab is installed in.'),
         buttons: [
           { label: 'Update now', kind: 'primary', onClick: async () => {
@@ -2536,7 +2550,7 @@ function serviceIcon(svc) {
 
 async function renderContinue() {
   const shown = watchShown(); // per mode
-  const on = !shown ? [] : WATCH_SERVICES.filter((svc) => state.settings[svc.setting] !== false);
+  const on = !shown ? [] : WATCH_SERVICES.filter((svc) => state.settings[svc.setting] === true);
   const got = on.length ? await store.get(on.map((svc) => watchKey(svc.id))) : {};
   const items = on
     .map((svc) => ({ svc, rec: got[watchKey(svc.id)] }))
@@ -2772,7 +2786,7 @@ async function showUpdate({ again = false } = {}) {
   el.id = 'updNote';
   el.className = 'upd-note';
   el.setAttribute('role', 'status');
-  const inPlace = canUpdateInPlace();
+  const inPlace = canUpdateInPlace() && state.settings.updateInPlace === true;
   el.innerHTML = `
     <div class="upd-top">
       <img class="upd-logo" src="assets/icon48.png" alt="">
@@ -2802,6 +2816,7 @@ const askForFolder = () => uiConfirm({
 
 // "Update now" (js/updater.js): writes the new release into the BetterTab folder, then reloads.
 async function runUpdate(rel, note, btn) {
+  if (state.settings.updateInPlace !== true) return; // hard stop: file replacement is opt-in
   const sub = note?.querySelector('.upd-sub'), bar = note?.querySelector('.upd-bar');
   const say = (t, bad = false) => { if (sub) { sub.textContent = t; sub.classList.toggle('upd-err', bad); } else if (bad) uiAlert({ title: 'Couldn’t update', message: t }); };
   const progress = (f) => {
