@@ -151,3 +151,20 @@ export function setAutoHide(on) {
   };
   addEventListener('pointermove', hideOn, { passive: true });
 }
+
+/* ---------- time-based mode switching (off by default) ---------- */
+const hm = (s, d) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(s || '').trim()); const h = m ? +m[1] : NaN, mi = m ? +m[2] : NaN; return h >= 0 && h < 24 && mi >= 0 && mi < 60 ? h * 60 + mi : d; };
+/** Work during [start, end) on weekdays, Chill otherwise. until = the next moment that answer changes. */
+export function scheduledMode(now, { start = '09:00', end = '18:00' } = {}) {
+  const s = hm(start, 540), e = hm(end, 1080);
+  const at = (d, mins) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setMinutes(mins); return x; };
+  const weekday = (d) => d.getDay() >= 1 && d.getDay() <= 5;
+  const mins = now.getHours() * 60 + now.getMinutes();
+  const working = e > s && weekday(now) && mins >= s && mins < e;
+  if (working) return { mode: 'work', until: at(now, e) };
+  for (let i = 0; i < 8; i++) { // next time work starts: DST-safe because each day is built from its own date
+    const d = new Date(now); d.setDate(d.getDate() + i);
+    if (weekday(d) && e > s && at(d, s) > now) return { mode: 'chill', until: at(d, s) };
+  }
+  return { mode: 'chill', until: new Date(now.getTime() + 864e5) };
+}
