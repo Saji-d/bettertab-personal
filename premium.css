@@ -89,7 +89,8 @@ body {
 /* ---------- clock and greeting ---------- */
 .clock {
   font-family: var(--clock-font, Inter, sans-serif);
-  font-size: calc(max(150px, var(--wall-h, 100vh) * .35) * var(--clock-scale, 1) * var(--clock-fs, .86));
+  font-size: min(calc(max(150px, var(--wall-h, 100vh) * .35) * var(--clock-scale, 1) * var(--clock-fs, .86)), 31vw, 52vh);
+  padding-inline: max(.06em, min(72px, 3vw));
   opacity: var(--clock-opacity, 1);
   letter-spacing: -.035em;
   transition: opacity var(--bt-dur-2) var(--bt-ease-soft), font-size var(--bt-dur-2) var(--bt-ease);
@@ -259,3 +260,12 @@ body[data-motion="enhanced"] .wall:not(.wall-fg) { animation: bt-drift 48s ease-
 .wcn-auth code { font-size: 11.5px; padding: 1px 4px; border-radius: 4px; background: rgba(127, 127, 127, .2); }
 .wcn-msg { min-height: 1.2em; font-size: 12.5px; margin: 4px 0; }
 .wcn-msg.err { color: var(--bt-danger); }
+
+/* narrow windows (under ~720px): the clock shrinks to fit and widgets step aside instead of overlapping it */
+@media (max-width: 720px) {
+  .widget-layer { visibility: hidden; pointer-events: none; }
+  .topbar .profiles button { padding: 6px 11px; }
+}
+
+/* ultrawide: the picture is much taller than the window, so keep the clock block on screen */
+.time { top: max(var(--clock-top, 14vh), 8vh); }
