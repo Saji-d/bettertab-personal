@@ -119,6 +119,7 @@ export const WIDGET_TYPES = {
       plus.className = 'todo-fab';
       widget.append(plus);
       body.innerHTML = `
+        <p class="todo-empty-message" hidden>Add a task to get started.</p>
         <div class="todo-progress" hidden><span></span></div>
         <div class="todo-scroll">
           <ul class="todo-list"></ul>
@@ -129,6 +130,7 @@ export const WIDGET_TYPES = {
       const form = body.querySelector('.todo-add');
       const input = form.querySelector('input');
       const progress = body.querySelector('.todo-progress');
+      const empty = body.querySelector('.todo-empty-message');
       const items = () => (d.items = d.items || []);
       const removeDone = () => d.completed === 'remove';
       let dragId = null;
@@ -205,6 +207,7 @@ export const WIDGET_TYPES = {
         api.setCount(!d.count || !total ? '' : done === total ? 'All done' : `${total - done} left`);
         list.hidden = !shown.length;
         widget.classList.toggle('todo-empty', !total);
+        empty.hidden = total > 0;
         progress.hidden = !d.progress || !total;
         progress.firstElementChild.style.width = total ? `${(done / total) * 100}%` : '0';
         requestAnimationFrame(fit);
@@ -1023,7 +1026,7 @@ export const isKnownWidget = (type) => typeof type === 'string' && Object.hasOwn
 
 export function createWidgetLayer({ layer, toolbar, getList, getMode, save, getBounds, getSettings, apps, modes }) {
   const mounted = new Map();
-  const gap = 8;
+  const gap = 16;
   layer.innerHTML = '<div class="w-slot"></div><div class="w-protected"></div><div class="w-free"></div><div class="w-shelf" role="region" aria-label="Widgets" hidden></div>';
   const free = layer.querySelector('.w-free');
   const slot = layer.querySelector('.w-slot');
@@ -1090,9 +1093,9 @@ export function createWidgetLayer({ layer, toolbar, getList, getMode, save, getB
   function geometry(bounds = getBounds()) {
     const viewport = { width: innerWidth, height: innerHeight };
     const unit = Math.max(28, Math.min(91, viewport.height * 0.095, (bounds.right - bounds.left) / 20.8));
-    const gutter = unit * (2 / 9);
+    const gutter = gap;
     const pitch = unit + gutter;
-    const zones = ['#clock', '#date', '#search'].flatMap((selector) => {
+    const zones = ['#greetText', '#clock', '#date', '#search'].flatMap((selector) => {
       const el = document.querySelector(selector);
       const r = el?.getBoundingClientRect();
       if (!r?.width || !r.height) return [];

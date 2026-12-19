@@ -45,7 +45,18 @@ const CLOCK_FONTS = {
 };
 export const CLOCK_FONT_OPTIONS = [['inter', 'Inter'], ['oswald', 'Oswald'], ['mono', 'Mono']];
 
+let systemMotion;
+let parallaxEnabled = false;
+function syncPointerEffects() {
+  const { dataset, classList } = document.body;
+  setParallax(parallaxEnabled && dataset.motion !== 'off');
+  setDockFx(classList.contains('dock-magnify'), dataset.motion);
+}
 export function applyPremiumStyle(st) {
+  if (!systemMotion) {
+    systemMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    systemMotion.addEventListener('change', syncPointerEffects);
+  }
   const b = document.body, root = document.documentElement.style;
   const level = MOTION_LEVELS.includes(st.motion) ? st.motion : 'subtle';
   b.dataset.motion = level;
@@ -59,9 +70,9 @@ export function applyPremiumStyle(st) {
   root.setProperty('--wall-dim', String((st.wallDim ?? 0) / 100));
   root.setProperty('--wall-sat', String((st.wallSat ?? 100) / 100));
   root.setProperty('--wall-contrast', String((st.wallContrast ?? 100) / 100));
-  setParallax(st.parallax === true && level !== 'off');
+  parallaxEnabled = st.parallax === true;
   setAutoHide(!!st.dockAutoHide);
-  setDockFx(b.classList.contains('dock-magnify'), level);
+  syncPointerEffects();
 }
 
 /* ---------- dock magnification (transforms only: nothing reflows) ---------- */
@@ -69,7 +80,7 @@ let fx = null;
 function setDockFx(on, level) {
   const track = document.getElementById('track');
   if (!track) return;
-  if (!on || matchMedia('(prefers-reduced-motion: reduce)').matches || !matchMedia('(pointer: fine)').matches) {
+  if (!on || systemMotion.matches || !matchMedia('(pointer: fine)').matches) {
     if (fx) { fx.stop(); fx = null; }
     return;
   }
@@ -110,7 +121,7 @@ function setDockFx(on, level) {
 /* ---------- pointer parallax (one listener, only while on and the tab is visible) ---------- */
 let par = null;
 function setParallax(on) {
-  if (!on || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (!on || systemMotion.matches) {
     if (par) { removeEventListener('pointermove', par); par = null; document.documentElement.style.removeProperty('--px'); document.documentElement.style.removeProperty('--py'); }
     return;
   }

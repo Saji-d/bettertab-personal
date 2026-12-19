@@ -171,7 +171,7 @@ export const extraWidgets = {
       ring.innerHTML = '<path class="pm-ring-track" pathLength="100"/><path class="pm-ring-line" pathLength="100"/>';
       if (d.ring !== false) card?.append(ring);
       function shapeRing() {
-        if (!card) return;
+        if (!card?.clientWidth || !card.clientHeight) return;
         const W = card.clientWidth, H = card.clientHeight;
         const r = Math.max(0, parseFloat(getComputedStyle(card).borderTopLeftRadius) - 3);
         const i = 3, x0 = i, y0 = i, x1 = W - i, y1 = H - i, mid = W / 2; // half the line's width, so it hugs the edge
@@ -307,7 +307,7 @@ export const extraWidgets = {
         const notes = d.show === 'starred' ? all.filter((n) => n.star) : all;
         body.querySelector('.nw-count').textContent = all.length ? String(all.length) : '';
         empty.hidden = notes.length > 0;
-        empty.textContent = d.show === 'starred' && all.length ? 'No starred notes yet. Star one in Notes.' : 'No notes yet. Press + to write one.';
+        empty.textContent = d.show === 'starred' && all.length ? 'Star a note to pin it here.' : 'Capture a thought to start your notes.';
         list.replaceChildren(...notes.slice(0, 12).map((n, i) => {
           const li = document.createElement('li');
           const b = document.createElement('button');

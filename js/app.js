@@ -1,5 +1,7 @@
 import { note } from './quiet-errors.js'; // first: keeps handled failures off chrome://extensions
 import * as store from './store.js';
+import { WALLPAPERS } from './wallpapers-catalog.js';
+import { start as startWallAnimation, stop as stopWallAnimation } from './anim-bg.js';
 import {
   normalizeUrl, prettyName, scanPage, resolveIcon, resolveLocalIcon, setOnlineIcons, localFaviconUrl,
   iconFromImageUrl, iconFromFile, letterTile, SOURCE_LABEL, ICON_PIPELINE,
@@ -57,11 +59,12 @@ const DEFAULT_SETTINGS = {
   weatherUnit: 'celsius',  // 'celsius' | 'fahrenheit'
   weatherLoc: null,        // null = not set yet, { auto: true } = my location, else a city { name, lat, lon }
   displayName: 'Sajid',    // used in the greeting; empty = just "Good evening"
-  showGreeting: true,      // time-of-day greeting next to the date
+  showGreeting: true,      // time-of-day greeting
   showSeconds: false,      // small seconds beside the clock
   clockFont: 'inter',      // 'inter' | 'oswald' | 'mono'
   clockOpacity: 100,       // 20–100
   wallDim: 0, wallSat: 100, wallContrast: 100, // wallpaper dimming (0–70 %), saturation and contrast (50–150 %)
+  wallAnimated: false,    // procedural effects are opt-in
   wallRotate: 'off',       // 'off' | 'tab' | 'hourly' | 'daily': move to the next built-in picture
   autoMode: false,         // Work on weekdays during work hours, Chill otherwise (off until you turn it on)
   autoStart: '09:00', autoEnd: '18:00',
@@ -72,8 +75,8 @@ const DEFAULT_SETTINGS = {
   dockAutoHide: false,     // the dock slides away until the pointer reaches the bottom edge
   onlineIcons: false,      // look icons up on the web (the site, App Store, Google); off = bundled and local only
   searchPrefixes: true,    // /g /c /ai /gh /p switch the search service
-  clockScale: 100,     // % of the default clock size
-  clockWeight: 400,    // 200–700 (variable font)
+  clockScale: 75,      // % of the original clock size; saved values retain their sizing
+  clockWeight: 330,    // variable font
   clockColor: 'default', // 'default' (white, or dark on a light wallpaper) | 'white' | 'dark' | 'w0'–'w4' | 'custom'
   clockCustom: '#ffb36b',  // the colour picker's choice
   wallBlur: 0,             // 0–20: how much the wallpaper is blurred
@@ -249,6 +252,7 @@ function applyTypeStyle() {
   root.setProperty('--bar-scale', st.barScale / 100);
   document.body.classList.toggle('clock-mini', !!st.clockMini);
   applyPremiumStyle(st);
+  syncWallAnimation();
   applyClockColor();
   if (typeof updateArrows === 'function') requestAnimationFrame(updateArrows);
   if (typeof fitTopbar === 'function') requestAnimationFrame(fitTopbar);
@@ -293,8 +297,8 @@ const EXTRA_MODE_ICON = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hi
 
 function freshState() {
   // Work and Chill start as two separate environments (Settings → Modes can merge them again).
-  const work = { ...DEFAULT_SETTINGS, splitModes: true, motion: 'subtle', clockScale: 92, barCount: 11 };
-  const chill = { ...DEFAULT_SETTINGS, splitModes: true, motion: 'enhanced', parallax: true, clockScale: 112, barCount: 8 };
+  const work = { ...DEFAULT_SETTINGS, splitModes: true, motion: 'subtle', clockScale: 69, barCount: 11, barScale: 91 };
+  const chill = { ...DEFAULT_SETTINGS, splitModes: true, motion: 'enhanced', parallax: true, clockScale: 84, barCount: 8, barScale: 91 };
   return {
     v: 2,
     premiumV: 1,
@@ -306,9 +310,8 @@ function freshState() {
     profiles: MODES.map((m) => ({
       id: m.id, name: m.name,
       apps: m.defaults.map(([name, url]) => ({ id: uid(), name, url, icon: localIcon(url) })),
-      wallpaper: m.id === 'chill' ? 'dusk' : 'builtin',
+      wallpaper: m.id === 'chill' ? 'harbor-zero' : 'meniscus',
       showSearch: true, showWatch: false,
-      ...(m.id === 'chill' ? { clock: { clockFade: 30 } } : {}), // Dusk looks best with the clock fading into the hills
     })),
     prairieDefault: true, duskDefault: true, wxLocSet: true, notesAdded: false,
   };
@@ -1599,8 +1602,15 @@ const SETTINGS = [
     items: [
       {
         type: 'custom',
-        render: (el) => { el.innerHTML = '<div class="s-hint wall-for" id="wallFor"></div><div class="wall-grid" id="wallGrid"></div>'; },
-        refresh: () => { $('#wallFor').textContent = modesOn() ? `Wallpaper for ${profile().name} mode` : 'Wallpaper'; renderWallGrid(); },
+        render: (el) => {
+          el.innerHTML = '<div class="wall-picker"><label for="wallCategory">Collection</label><select class="s-select" id="wallCategory"></select></div><div class="wall-grid" id="wallGrid" role="radiogroup" aria-label="Wallpapers"></div>';
+          const category = $('#wallCategory', el);
+          for (const name of WALL_CATEGORIES) category.add(new Option(name));
+          category.addEventListener('change', () => renderWallGrid());
+        },
+        refresh: () => {
+          if (sdlg.open && $('.s-section[data-id="wallpaper"].open', sdlg)) renderWallGrid();
+        },
       },
       {
         type: 'custom',
@@ -1623,7 +1633,8 @@ const SETTINGS = [
       { type: 'slider', key: 'wallContrast', label: 'Contrast', min: 60, max: 140, step: 1, format: pct, onChange: () => applyTypeStyle() },
       { type: 'segment', key: 'wallRotate', label: 'Rotate pictures', hint: 'Moves to the next built-in picture on a new tab once this much time has passed. Off by default.', options: [{ value: 'off', label: 'Off' }, { value: 'tab', label: 'Each tab' }, { value: 'hourly', label: 'Hourly' }, { value: 'daily', label: 'Daily' }] },
       { type: 'toggle', key: 'parallax', label: 'Pointer parallax', hint: 'The picture shifts a few pixels as the pointer moves. Needs Motion above Off.', onChange: () => applyTypeStyle() },
-      resetItem('the picture adjustments', ['wallBlur', 'wallDim', 'wallSat', 'wallContrast', 'parallax', 'wallRotate']),
+      { type: 'toggle', key: 'wallAnimated', label: 'Animated wallpapers', hint: 'Play effects on supported scenes when this tab is visible.', onChange: syncWallAnimation },
+      resetItem('the picture adjustments', ['wallBlur', 'wallDim', 'wallSat', 'wallContrast', 'parallax', 'wallRotate', 'wallAnimated']),
     ],
   },
   {
@@ -1654,7 +1665,7 @@ const SETTINGS = [
         onChange: (v) => { setClock24(v); lastMinute = ''; widgets.reset(); },
       },
       {
-        type: 'toggle', label: 'Show date', hint: 'The day and date above the time',
+        type: 'toggle', label: 'Show date', hint: 'The day and date beside or below the time',
         get: () => state.settings.showDate !== false, set: (v) => { state.settings.showDate = v; save(); }, onChange: () => applyTypeStyle(),
       },
       {
@@ -2069,17 +2080,52 @@ async function importBackup(file) {
 }
 
 function initSettings() {
-  settingsUI = buildSettings($('#settingsBody'), SETTINGS, {
+  const body = $('#settingsBody'), nav = $('#settingsNav');
+  const select = (id) => {
+    for (const section of body.children) {
+      const active = section.dataset.id === id;
+      if (section.classList.contains('open') !== active) $('.s-head', section).click();
+      section.hidden = !active;
+    }
+    for (const button of nav.children) {
+      if (button.dataset.section === id) button.setAttribute('aria-current', 'true');
+      else button.removeAttribute('aria-current');
+    }
+    body.scrollTop = 0;
+    settingsUI.refresh();
+  };
+  settingsUI = buildSettings(body, SETTINGS, {
     settings: () => state.settings,
-    save,
-    openSections: () => [],
-    setOpenSections: () => {},
+    save: () => { save(); searchUI.refresh(); },
+    openSections: () => [SETTINGS[0].id],
   });
+  for (const section of SETTINGS) {
+    const panel = body.querySelector(`[data-id="${section.id}"]`);
+    panel.id = `settings-panel-${section.id}`;
+    const heading = document.createElement('h3');
+    heading.className = 'sp-section-title';
+    heading.textContent = section.title;
+    panel.prepend(heading);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = section.advanced ? 'adv' : '';
+    button.dataset.section = section.id;
+    button.setAttribute('aria-controls', panel.id);
+    button.innerHTML = '<span class="s-icon"></span><span></span>';
+    button.firstElementChild.innerHTML = section.icon || '';
+    button.firstElementChild.setAttribute('aria-hidden', 'true');
+    button.lastElementChild.textContent = section.title;
+    button.addEventListener('click', () => select(section.id));
+    nav.append(button);
+  }
+  select(SETTINGS[0].id);
   syncAdvanced();
 }
 function syncAdvanced() {
   $('#showAdvanced').checked = !!state.settings.showAdvanced;
   sdlg.classList.toggle('show-adv', !!state.settings.showAdvanced);
+  const nav = $('#settingsNav');
+  if (!state.settings.showAdvanced && nav.querySelector('.adv[aria-current]')) nav.firstElementChild.click();
   // With separate setups, show which mode's settings are being edited.
   const chip = $('#spMode');
   chip.hidden = !state.settings.splitModes || !modesOn();
@@ -2094,8 +2140,8 @@ $('#showAdvanced').addEventListener('change', () => {
 function openSettings() {
   if (sdlg.open) return;
   setDrawer(false);
-  settingsUI.refresh();
   sdlg.show();
+  settingsUI.refresh();
   requestAnimationFrame(() => requestAnimationFrame(() => sdlg.classList.add('in')));
 }
 function closeSettings() {
@@ -2172,8 +2218,10 @@ const BUILTINS = {
   midnight_city: { name: 'Midnight City', bg: 'assets/walls/midnight_city.jpg', fg: 'assets/walls/midnight_city-fg.webp', thumb: 'assets/walls/midnight_city-thumb.jpg', clockTop: 11, clockFade: 30 },
   architecture: { name: 'Quiet Architecture', bg: 'assets/walls/architecture.jpg', fg: 'assets/walls/architecture-fg.webp', thumb: 'assets/walls/architecture-thumb.jpg', clockTop: 12, clockFade: 25 },
   abstract: { name: 'Slate Gradient', bg: 'assets/walls/abstract.jpg', fg: null, thumb: 'assets/walls/abstract-thumb.jpg', clockTop: 14, clockFade: 0 },
+  ...Object.fromEntries(WALLPAPERS.map((wall) => [wall.id, { ...wall, clockTop: 21 }])),
 };
-const BUILTIN_ORDER = ['builtin', 'night_peaks', 'misty_forest', 'dark_ocean', 'midnight_city', 'architecture', 'abstract', 'dusk', 'glen', 'mist'];
+const BUILTIN_ORDER = ['builtin', 'night_peaks', 'misty_forest', 'dark_ocean', 'midnight_city', 'architecture', 'abstract', 'dusk', 'glen', 'mist', ...WALLPAPERS.map((wall) => wall.id)];
+const WALL_CATEGORIES = ['All wallpapers', ...new Set(WALLPAPERS.map((wall) => wall.category)), 'Classic', 'Your photos'];
 const DEFAULT_CLOCK_TOP = 14; // vh
 let currentWallRec = null;    // the saved record of the wallpaper on screen (null = built-in)
 
@@ -2211,15 +2259,62 @@ function applyClockTop(v = currentClockTop()) {
   root.setProperty('--clock-top', (y + (v / 100) * dh) + 'px');
   root.setProperty('--wall-h', dh + 'px');
 }
-addEventListener('resize', () => applyClockTop());
-const wallBg = $('#wallBg'), wallFg = $('#wallFg');
+let wallBg = $('#wallBg'), wallFg = $('#wallFg');
+const wallCanvas = $('#wallAnimation');
 let shownWall = null;
+let shownWidth;
 let wallUrls = [];
+let wallRequest = 0;
+let wallEffect;
+let wallResize;
 
-const loadImg = (el, src) => new Promise((resolve) => {
-  el.onload = () => resolve(); el.onerror = () => resolve();
-  el.src = src;
-});
+function responsiveWallWidth(wall) {
+  if (!wall?.files) return undefined;
+  const needed = Math.ceil(Math.max(innerWidth, innerHeight * 16 / 9) * devicePixelRatio);
+  return [1920, 2560, 3840].find((width) => width >= needed) || 3840;
+}
+
+function syncWallAnimation() {
+  const wall = BUILTINS[shownWall];
+  const effect = shownWall === wallKey(profile()) && state.settings.wallAnimated && state.settings.motion !== 'off' && !wallMotion.matches
+    ? wall?.animated : undefined;
+  if (effect === wallEffect) return;
+  wallEffect = effect;
+  wallCanvas.hidden = !effect;
+  if (effect) startWallAnimation(wallCanvas, effect);
+  else stopWallAnimation();
+}
+
+const wallMotion = matchMedia('(prefers-reduced-motion: reduce)');
+wallMotion.addEventListener('change', () => { if (state) syncWallAnimation(); });
+function refreshWallResolution() {
+  if (!state) return;
+  applyClockTop();
+  clearTimeout(wallResize);
+  wallResize = setTimeout(() => {
+    const id = wallKey(profile());
+    const width = responsiveWallWidth(BUILTINS[id]);
+    if (id === shownWall && width !== shownWidth) applyWallpaper();
+  }, 120);
+}
+addEventListener('resize', refreshWallResolution);
+function watchWallPixelRatio() {
+  matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => {
+    refreshWallResolution();
+    watchWallPixelRatio();
+  }, { once: true });
+}
+watchWallPixelRatio();
+
+async function prepareWallpaperLayer(previous, src) {
+  const layer = previous.cloneNode(false);
+  layer.classList.remove('ready');
+  if (src) {
+    layer.src = src;
+    await layer.decode();
+  } else layer.removeAttribute('src');
+  return layer;
+}
 
 // Text that sits right on the wallpaper (date, clock, "Keep watching") turns dark when the
 // picture behind it is light, so it stays readable on a white or pale wallpaper.
@@ -2381,70 +2476,94 @@ function maybeRotateWallpaper() {
   if (Date.now() - (p.rotatedAt || 0) < ROTATE_MS[mode] && p.rotatedAt) return;
   const list = BUILTIN_ORDER;
   const i = list.indexOf(p.wallpaper);
+  stashClock();
   p.wallpaper = list[(i + 1) % list.length];
   p.rotatedAt = Date.now();
+  loadClock();
+  applyTypeStyle();
   save();
 }
 
 async function applyWallpaper(onShow, { rise = false } = {}) {
   if (!rise && shownWall === null) maybeRotateWallpaper();
-  let id = profile().wallpaper || 'builtin';
-  let pick = BUILTINS[id] || BUILTINS.builtin, urls = [];
-  let rec = null;
-  if (!BUILTINS[id]) {
+  const request = ++wallRequest;
+  let id = wallKey(profile());
+  let pick = Object.hasOwn(BUILTINS, id) ? BUILTINS[id] : null;
+  let urls = [], rec = null;
+  if (!pick) {
     try {
-      const w = await getWallpaper(id);
-      if (w?.bg) {
-        rec = w;
-        const bg = URL.createObjectURL(w.bg);
-        const fg = w.fg ? URL.createObjectURL(w.fg) : null;
-        urls = [bg, fg].filter(Boolean);
-        pick = { bg, fg };
-      } else { id = 'builtin'; pick = BUILTINS.builtin; }
-    } catch { id = 'builtin'; pick = BUILTINS.builtin; }
+      rec = await getWallpaper(id);
+      if (rec?.bg) {
+        urls = [URL.createObjectURL(rec.bg)];
+        if (rec.fg) urls.push(URL.createObjectURL(rec.fg));
+        pick = { bg: urls[0], fg: urls[1] };
+      }
+    } catch { /* fall back to the built-in scene */ }
   }
-  currentWallRec = rec;
-  if (!rise) tuneUnsavedWallClock();
-  if (id === shownWall) { urls.forEach(URL.revokeObjectURL); applyClockTop(); onShow?.(); return; }
-  const first = shownWall === null;
-  shownWall = id;
-  // A copy of the old picture stays on top while the new one loads underneath, then fades away.
-  const ghosts = first ? [] : [wallBg, wallFg].filter((el) => !el.classList.contains('none')).map((el) => {
-    const g = el.cloneNode();
-    g.removeAttribute('id');
-    el.after(g);
-    return g;
-  });
-  await Promise.all(ghosts.map((g) => g.decode().catch(() => {})));
-  wallFg.classList.remove('ready');
-  const fgSrc = pick.fg || (pick.mask ? pick.bg : null);
-  wallFg.style.webkitMaskImage = wallFg.style.maskImage = pick.mask ? `url("${pick.mask}")` : '';
-  await Promise.all([
-    loadImg(wallBg, pick.bg),
-    fgSrc ? loadImg(wallFg, fgSrc) : Promise.resolve(),
-  ]);
-  wallFg.classList.toggle('none', !fgSrc);
-  if (!rise) {
-    readWallBrightness();
-    readWallPalette();
+  if (!pick) { id = 'builtin'; pick = BUILTINS.builtin; }
+  let width = responsiveWallWidth(pick);
+  if (id === shownWall && width === shownWidth && request === wallRequest) {
+    urls.forEach(URL.revokeObjectURL);
+    if (rise) { replayClockEntrance(); save(); }
     applyClockTop();
-    if (sdlg.open) settingsUI.refresh();
     onShow?.();
-    showClockFirst(); // first load only: the clock appears now, in its place
+    return;
   }
-  requestAnimationFrame(() => {
-    if (rise) {
-      replayClockEntrance();
-      save();
-      onShow?.();
-    }
-    wallBg.classList.add('ready'); wallFg.classList.add('ready');
-    ghosts.forEach((g) => g.classList.remove('ready'));
-  });
-  await wait(first ? 0 : 1100);
-  ghosts.forEach((g) => g.remove());
-  wallUrls.forEach(URL.revokeObjectURL);
+
+  const prepare = () => {
+    const bg = pick.files?.[width] || pick.bg;
+    const fg = pick.fg?.[width] || (typeof pick.fg === 'string' ? pick.fg : null) || (pick.mask ? bg : null);
+    return Promise.all([prepareWallpaperLayer(wallBg, bg), prepareWallpaperLayer(wallFg, fg)]);
+  };
+  let layers;
+  try {
+    layers = await prepare();
+  } catch {
+    urls.forEach(URL.revokeObjectURL);
+    urls = []; rec = null; id = 'builtin'; pick = BUILTINS.builtin; width = undefined;
+    layers = await prepare();
+  }
+  if (request !== wallRequest) { urls.forEach(URL.revokeObjectURL); return; }
+
+  const sameScene = id === shownWall;
+  const first = shownWall === null;
+  const oldUrls = wallUrls;
+  const oldLayers = [wallBg, wallFg];
+  [wallBg, wallFg] = layers;
+  for (const [i, layer] of layers.entries()) {
+    oldLayers[i].removeAttribute('id');
+    oldLayers[i].before(layer);
+  }
+  wallFg.classList.toggle('none', !wallFg.hasAttribute('src'));
+  wallFg.style.webkitMaskImage = wallFg.style.maskImage = pick.mask ? `url("${pick.mask}")` : '';
+  shownWall = id;
+  shownWidth = width;
   wallUrls = urls;
+  currentWallRec = rec;
+  document.body.classList.toggle('wall-procedural', Boolean(pick.files));
+  syncWallAnimation();
+  if (width !== responsiveWallWidth(pick)) refreshWallResolution();
+  if (!sameScene && rise) {
+    replayClockEntrance();
+    save();
+  } else {
+    tuneUnsavedWallClock();
+    readWallBrightness();
+    if (!sameScene) readWallPalette();
+    applyClockTop();
+    showClockFirst();
+  }
+  if (sdlg.open) settingsUI.refresh();
+  onShow?.();
+  // Leave the outgoing layers above their replacements for the crossfade.
+  if (!first && !sameScene) {
+    wallBg.classList.add('ready');
+    wallFg.classList.add('ready');
+    requestAnimationFrame(() => oldLayers.forEach((layer) => layer.classList.remove('ready')));
+    await wait(1100);
+  } else layers.forEach((layer) => layer.classList.add('ready'));
+  oldLayers.forEach((layer) => layer.remove());
+  oldUrls.forEach(URL.revokeObjectURL);
 }
 
 // Keep the clock you set on this picture. The next picture fades in, and its clock rises
@@ -2454,27 +2573,42 @@ function useWallpaper(id) {
   if ((p.wallpaper || 'builtin') === id) return;
   stashClock();
   p.wallpaper = id;
+  currentWallRec = null;
+  loadClock();
   applyWallpaper(null, { rise: true });
 }
 
 /* wallpaper settings */
 let thumbUrls = [];
+let pickerRequest = 0;
 async function renderWallGrid() {
-  const grid = $('#wallGrid');
-  thumbUrls.forEach(URL.revokeObjectURL); thumbUrls = [];
+  const request = ++pickerRequest;
+  const grid = $('#wallGrid'), category = $('#wallCategory').value;
+  const focusedId = grid.contains(document.activeElement) ? document.activeElement.dataset.wallpaper : null;
   let mine = [];
-  try { mine = await listWallpapers(); } catch { /* storage unavailable */ }
-  const items = [...BUILTIN_ORDER.map((id) => ({ id, name: BUILTINS[id].name, thumb: BUILTINS[id].thumb })),
-    ...mine.map((w) => { const u = URL.createObjectURL(w.thumb); thumbUrls.push(u); return { id: w.id, name: w.name, thumb: u, mine: true, clockFade: w.clockFade }; })];
-  grid.innerHTML = '';
+  if (category === 'All wallpapers' || category === 'Your photos') {
+    try { mine = await listWallpapers(); } catch { /* storage unavailable */ }
+  }
+  if (request !== pickerRequest) return;
+  thumbUrls.forEach(URL.revokeObjectURL); thumbUrls = [];
+  const curatedOrder = [...WALLPAPERS.map((wall) => wall.id), ...BUILTIN_ORDER.filter((id) => !BUILTINS[id].files)];
+  const builtins = curatedOrder.map((id) => ({ id, category: 'Classic', ...BUILTINS[id] }));
+  const items = [...builtins.filter((wall) => category === 'All wallpapers' || wall.category === category),
+    ...mine.map((w) => {
+      const thumb = URL.createObjectURL(w.thumb || w.bg);
+      thumbUrls.push(thumb);
+      return { id: w.id, name: w.name, thumb, mine: true };
+    })];
+  grid.replaceChildren();
   for (const it of items) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'wall-item';
+    b.dataset.wallpaper = it.id;
     b.setAttribute('role', 'radio');
     b.setAttribute('aria-checked', String((profile().wallpaper || 'builtin') === it.id));
-    b.title = it.name;
-    const im = document.createElement('img'); im.src = it.thumb; im.alt = '';
+    b.title = it.animated ? `${it.name} · Animation available` : it.name;
+    const im = document.createElement('img'); im.loading = 'lazy'; im.src = it.thumb; im.alt = '';
     const nm = document.createElement('span'); nm.className = 'wi-name'; nm.textContent = it.name;
     b.append(im, nm);
     if (it.mine) {
@@ -2509,6 +2643,7 @@ async function renderWallGrid() {
   add.title = 'Use a photo from your computer';
   add.addEventListener('click', () => wallFile.click());
   grid.append(add);
+  if (focusedId) grid.querySelector(`[data-wallpaper="${CSS.escape(focusedId)}"]`)?.focus({ preventScroll: true });
 }
 
 // One file picker for "Add your own" that outlives grid redraws.
@@ -2924,6 +3059,7 @@ const searchUI = createSearch({
     anywhere: state?.settings?.searchAnywhere !== false,
     hints: state?.settings?.searchHints !== false,
     prefixes: state?.settings?.searchPrefixes !== false,
+    shortcut: state?.settings?.paletteShortcut,
   }),
 });
 function applySearchOn() {
@@ -2951,7 +3087,7 @@ function scheduleWidgetBounds() {
 }
 addEventListener('resize', scheduleWidgetBounds);
 const widgetBoundsObserver = new ResizeObserver(scheduleWidgetBounds);
-for (const el of [dockStack, searchEl, clockEl, $('#date')]) widgetBoundsObserver.observe(el);
+for (const el of [dockStack, searchEl, clockEl, dateEl.parentElement, greetEl]) widgetBoundsObserver.observe(el);
 // Opening a tab: the widgets are placed once, with everything around them ready, then fade in.
 let widgetsShown = false;
 function showWidgetsFirst() {

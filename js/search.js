@@ -9,7 +9,6 @@ const ICON = {
   search: '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l4.5 4.5"/></g></svg>',
   chev: '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M7 10l5 5 5-5"/></svg>',
   check: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
-  arrow: '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M5 12h13M13 6l6 6-6 6"/></svg>',
 };
 
 /** How well an app matches what's typed (0 = no match). */
@@ -32,18 +31,19 @@ function score(app, q) {
 
 export function createSearch({ root, getApps, iconFor, getEngine, setEngine, getOptions = () => ({}) }) {
   root.innerHTML = `
-    <div class="sr-results" id="srResults" aria-live="polite"><div class="sr-label">Apps</div><div class="sr-apps" role="listbox"></div></div>
+    <div class="sr-results" id="srResults" aria-live="polite"><div class="sr-label">Apps</div><div class="sr-apps" id="srApps" role="listbox" aria-label="Matching apps"></div></div>
     <div class="sr-menu" id="srMenu" role="listbox" aria-label="Search with"></div>
     <div class="sr-bar">
-      <span class="sr-glass-icon">${ICON.search}</span><button type="button" class="sr-engine" aria-label="Choose where to search" aria-haspopup="listbox"><span class="sr-ename"></span><span class="sr-chev">${ICON.chev}</span></button>
-      <input type="text" class="sr-input" placeholder="Search" spellcheck="false" autocomplete="off" aria-label="Search apps and the web">
-      <span class="sr-go" aria-hidden="true">${ICON.arrow}</span>
+      <span class="sr-glass-icon">${ICON.search}</span>
+      <input type="text" class="sr-input" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="srApps" spellcheck="false" autocomplete="off" aria-label="Search apps and the web">
+      <button type="button" class="sr-engine" aria-label="Choose where to search" aria-haspopup="listbox" aria-controls="srMenu" aria-expanded="false"><span class="sr-ename"></span><span class="sr-chev">${ICON.chev}</span></button>
+      <kbd class="sr-shortcut" aria-hidden="true">Alt+K</kbd>
     </div>
     <div class="sr-hint"><div class="sr-hint-inner"></div></div>`;
-  const bar = root.querySelector('.sr-bar');
   const input = root.querySelector('.sr-input');
   const engineBtn = root.querySelector('.sr-engine');
   const engineName = engineBtn.querySelector('.sr-ename');
+  const shortcutHint = root.querySelector('.sr-shortcut');
   const menu = root.querySelector('.sr-menu');
   const results = root.querySelector('.sr-results');
   const appsBox = results.querySelector('.sr-apps');
@@ -60,35 +60,33 @@ export function createSearch({ root, getApps, iconFor, getEngine, setEngine, get
   function paintEngine() {
     const e = engine();
     engineName.textContent = e.name;
+    shortcutHint.textContent = getOptions().shortcut || 'Alt+K';
     engineBtn.title = temp ? `${e.name} for this search (Backspace to undo)` : `Searching with ${e.name}`;
     engineBtn.classList.toggle('temp', !!temp);
-    input.placeholder = root.classList.contains('open') ? e.ph : 'Search';
+    input.placeholder = root.classList.contains('open') ? e.ph : 'Search apps and the web';
   }
 
-  /* ---------- open / close with a liquid squish ---------- */
-  // The placeholder changes while the bar morphs, so it's hidden until the shape settles.
-  let phTimer;
-  function hidePlaceholder() {
-    root.classList.add('ph-wait');
-    clearTimeout(phTimer);
-    phTimer = setTimeout(() => root.classList.remove('ph-wait'), 380);
-  }
   function open() {
-    if (root.classList.contains('open')) return;
-    hidePlaceholder();
+    if (root.hidden) return;
     root.classList.add('open');
-    bar.classList.remove('squish');
-    void bar.offsetWidth;
-    bar.classList.add('squish');
     paintEngine();
+    update();
   }
+
+  function setMenu(open) {
+    root.classList.toggle('menu-open', open);
+    engineBtn.setAttribute('aria-expanded', String(open));
+    input.setAttribute('aria-expanded', String(!open && matches.length > 0));
+  }
+
   function close(force = false) {
     if (!force && input.value.trim()) return;
-    hidePlaceholder();
-    root.classList.remove('open', 'menu-open', 'has-results');
+    root.classList.remove('open', 'has-results');
     if (force) { input.value = ''; temp = null; }
     if (!input.value) slashStart = false;
     matches = [];
+    setMenu(false);
+    input.removeAttribute('aria-activedescendant');
     paintEngine();
     renderHint();
   }
@@ -107,7 +105,7 @@ export function createSearch({ root, getApps, iconFor, getEngine, setEngine, get
       b.addEventListener('click', () => {
         temp = null;
         setEngine(e.id);
-        root.classList.remove('menu-open');
+        setMenu(false);
         paintEngine(); update();
         input.focus();
       });
@@ -118,8 +116,24 @@ export function createSearch({ root, getApps, iconFor, getEngine, setEngine, get
     ev.stopPropagation();
     const on = !root.classList.contains('menu-open');
     if (on) renderMenu();
-    root.classList.toggle('menu-open', on);
-    if (on) menu.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+    setMenu(on);
+    if (on) {
+      const selected = menu.querySelector('[aria-selected="true"]');
+      selected?.scrollIntoView({ block: 'nearest' });
+      if (ev.detail === 0) selected?.focus();
+    }
+  });
+  menu.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setMenu(false);
+      engineBtn.focus();
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      const current = event.target.closest('.sr-opt');
+      const next = event.key === 'ArrowUp' ? current?.previousElementSibling : current?.nextElementSibling;
+      next?.focus();
+    }
   });
 
   /* ---------- results ---------- */
@@ -135,29 +149,25 @@ export function createSearch({ root, getApps, iconFor, getEngine, setEngine, get
     if (key !== lastKey) sel = 0;
     lastKey = key;
     root.classList.toggle('has-results', matches.length > 0);
-    const prev = new Map([...appsBox.children].map((el, i) => [el.dataset.url, { el, i }]));
-    const next = matches.map((a, i) => {
-      const had = prev.get(a.url);
-      let b = had?.el;
-      if (!b) {
-        b = document.createElement('button');
-        b.type = 'button';
-        b.setAttribute('role', 'option');
-        b.dataset.url = a.url;
-        b.innerHTML = '<img alt=""><span></span>';
-        b.querySelector('img').src = iconFor(a);
-        b.querySelector('span').textContent = a.name;
-        b.addEventListener('mousedown', (e) => e.preventDefault()); // keep focus in the box
-        b.addEventListener('click', () => go(a.url));
-        b.addEventListener('animationend', () => b.classList.remove('enter'));
-      }
-      const moved = !had || had.i !== i;
-      const playing = !moved && b.classList.contains('enter');
-      b.className = 'sr-app' + (i === sel ? ' sel' : '') + (playing ? ' enter' : '');
-      if (moved) { b.style.setProperty('--i', had ? 0 : i); void b.offsetWidth; b.classList.add('enter'); }
+    input.setAttribute('aria-expanded', String(matches.length > 0 && !root.classList.contains('menu-open')));
+    input.removeAttribute('aria-activedescendant');
+    appsBox.replaceChildren(...matches.map((a, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.tabIndex = -1;
+      b.id = `srApp-${i}`;
+      b.className = 'sr-app' + (i === sel ? ' sel' : '');
+      b.setAttribute('role', 'option');
+      b.setAttribute('aria-selected', String(i === sel));
+      b.innerHTML = '<img alt=""><span></span>';
+      b.querySelector('img').src = iconFor(a);
+      b.querySelector('span').textContent = a.name;
+      b.addEventListener('mousedown', (e) => e.preventDefault());
+      b.addEventListener('click', () => go(a.url));
+      if (i === sel) input.setAttribute('aria-activedescendant', b.id);
       return b;
-    });
-    appsBox.replaceChildren(...next);
+    }));
+    appsBox.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
     renderHint();
   }
 
@@ -214,8 +224,8 @@ export function createSearch({ root, getApps, iconFor, getEngine, setEngine, get
   }
 
   input.addEventListener('focus', open);
-  bar.addEventListener('click', () => input.focus());
-  input.addEventListener('input', () => { root.classList.remove('menu-open'); applyPrefix(); update(); });
+  root.querySelector('.sr-bar').addEventListener('click', () => input.focus());
+  input.addEventListener('input', () => { setMenu(false); applyPrefix(); update(); });
   input.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter') {
       ev.preventDefault();
@@ -231,18 +241,18 @@ export function createSearch({ root, getApps, iconFor, getEngine, setEngine, get
       ev.preventDefault(); temp = null; paintEngine(); update();
     } else if (ev.key === 'Escape') {
       ev.preventDefault();
-      if (root.classList.contains('menu-open')) { root.classList.remove('menu-open'); return; }
+      if (root.classList.contains('menu-open')) { setMenu(false); return; }
       close(true); input.blur();
-    } else if ((ev.key === 'ArrowRight' && input.selectionStart === input.value.length && matches.length) || (ev.key === 'Tab' && !ev.shiftKey && matches.length)) {
+    } else if ((ev.key === 'ArrowDown' && matches.length) || (ev.key === 'ArrowRight' && input.selectionStart === input.value.length && matches.length) || (ev.key === 'Tab' && !ev.shiftKey && matches.length)) {
       ev.preventDefault();
       sel = (sel + 1) % (matches.length + 1); update();
-    } else if ((ev.key === 'ArrowLeft' && input.selectionStart === input.value.length && sel > 0) || (ev.key === 'Tab' && ev.shiftKey && matches.length)) {
+    } else if ((ev.key === 'ArrowUp' && matches.length) || (ev.key === 'ArrowLeft' && input.selectionStart === input.value.length && sel > 0) || (ev.key === 'Tab' && ev.shiftKey && matches.length)) {
       ev.preventDefault();
       sel = (sel - 1 + matches.length + 1) % (matches.length + 1); update();
     }
   });
   input.addEventListener('blur', () => setTimeout(() => {
-    if (!root.contains(document.activeElement)) { root.classList.remove('menu-open'); close(); }
+    if (!root.contains(document.activeElement)) { setMenu(false); close(); }
   }, 120));
   document.addEventListener('pointerdown', (e) => {
     if (!root.contains(e.target) && root.classList.contains('open')) { input.blur(); close(true); }
@@ -250,7 +260,7 @@ export function createSearch({ root, getApps, iconFor, getEngine, setEngine, get
 
   // Start typing anywhere on the page to search.
   document.addEventListener('keydown', (e) => {
-    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (root.hidden || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
     if (document.querySelector('dialog[open], .notes-overlay:not([hidden])') || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
     if (e.key === '/' || (getOptions().anywhere !== false && e.key.length === 1 && /\S/.test(e.key))) {
       if (e.key === '/') {
@@ -261,6 +271,14 @@ export function createSearch({ root, getApps, iconFor, getEngine, setEngine, get
       }
       input.focus();
     }
+  });
+
+  // A command palette can claim Alt+K on document before search handles it here.
+  window.addEventListener('keydown', (e) => {
+    if (getOptions().shortcut || e.defaultPrevented || root.hidden || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.code !== 'KeyK') return;
+    if (document.querySelector('dialog[open], .notes-overlay:not([hidden])')) return;
+    e.preventDefault();
+    input.focus();
   });
 
   paintEngine();
