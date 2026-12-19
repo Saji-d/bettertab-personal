@@ -116,8 +116,8 @@ export const googleWidgets = {
 
       function draw(accounts = all) {
         all = accounts;
-        const hidden = new Set((d.hidden || []).map((e) => e.toLowerCase()));
-        const shown = all.filter((a) => !hidden.has(a.email.toLowerCase()));
+        const hidden = new Set((d.hidden || []).map((e) => String(e).toLowerCase()));
+        const shown = all.filter((a) => a && typeof a.email === "string" && !hidden.has(a.email.toLowerCase()));
         const svc = SERVICES[d.open] || SERVICES.gmail;
         body.querySelector('.gm-logo').innerHTML = svc.logo;
         body.querySelector('.gm-title').textContent = svc.label;
