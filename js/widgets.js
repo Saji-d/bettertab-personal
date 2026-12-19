@@ -321,9 +321,10 @@ export const WIDGET_TYPES = {
     icon: ICONS.clock,
     hideName: true, // the cities say what it is
     theme: {}, // its own look ("Default"): white card, dark type, a red "now" marker
-    size: '2x2', // new ones start small
+    size: '4x2',
     sizes: ['2x2', '2x4', '4x2', '4x4'],
-    create: () => ({ clocks: [{ tz: 'America/New_York' }] }),
+    // IANA zones, formatted with Intl: daylight saving is handled by the platform, never by fixed offsets.
+    create: () => ({ clocks: [{ tz: 'Asia/Dhaka', label: 'Dhaka' }, { tz: 'Australia/Sydney', label: 'Sydney' }, { tz: 'America/New_York', label: 'New York' }] }),
     mount(body, w, api) {
       const d = migrateClock(w.data);
       body.innerHTML = '<ul class="wcx-list"></ul><div class="wc-empty" hidden>No cities yet. <button type="button">Choose cities</button></div>';
@@ -2093,10 +2094,12 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
   }
 
   // New widgets go in the free spot nearest the top right.
-  function add(type) {
+  // hint (optional): { side: 'left' | 'right', row } puts it in that column of the grid first.
+  function add(type, hint) {
     const list = getList();
     const spec = WIDGET_TYPES[type];
     const w = { id: 'w_' + uid(), type, dock: 'free', sz: 2, data: spec.create() };
+    if (getSettings?.()?.widgetDefaultLook !== 'own') w.bg = 'glass'; // new widgets match the dark glass look
     if (spec.size) w.size = spec.size;
     if (spec.hideName) w.showName = false;
     applySize(w);
@@ -2104,7 +2107,8 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     const g = grid();
     const [cw, ch] = cellsOf(w);
     const visRight = Math.min(g.across, Math.floor((scrollX + view.viewW + g.gap) / g.pitch));
-    const p = nearestSpot(g, takenBy(list), Math.max(0, visRight - cw), 0, cw, ch);
+    const wantX = hint?.side === 'left' ? 0 : Math.max(0, visRight - cw);
+    const p = nearestSpot(g, takenBy(list), wantX, hint?.row ?? 0, cw, ch);
     if (!p) return showNoRoom();
     const at = cellPx(g, p);
     w.gx = p.x; w.gy = p.y; w.x = at.x / innerWidth; w.y = at.y / innerHeight;

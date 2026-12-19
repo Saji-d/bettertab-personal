@@ -13,6 +13,8 @@ import { flip, exit, measure, play, reducedMotion } from './motion.js';
 import { openNotes, NOTES_ICON } from './notes.js';
 import { setClock24 } from './timefmt.js';
 import { loadGoogleAccounts } from './google-widget.js';
+import { greetingFor, applyPremiumStyle, applyAccent, bindMinimal, CLOCK_FONT_OPTIONS } from './premium.js';
+import { localIconFor, localIcon } from './local-icons.js';
 import { requestOrigins, hasOrigins, FEATURE_ORIGINS } from './perms.js';
 import { checkForUpdate, dismissUpdate, currentVersion, REPO } from './updates.js';
 import { canUpdateInPlace, installUpdate, forgetFolder, folderName, JUST_UPDATED } from './updater.js';
@@ -35,7 +37,7 @@ const DEFAULT_SETTINGS = {
   clockMini: false,    // small clock in the top bar instead of the big one
   night: false,
   barStyle: 'bar',     // 'bar' | 'drawer'
-  barCount: 8,         // icons visible in the app bar
+  barCount: 10,        // icons visible in the app bar
   barScale: 100,       // % size of the app bar and its icons
   showAdvanced: false,
   widgetsShown: true,      // top-right button shows / hides widgets
@@ -53,6 +55,18 @@ const DEFAULT_SETTINGS = {
   weatherOn: false,        // off until you turn it on (it needs a location)
   weatherUnit: 'celsius',  // 'celsius' | 'fahrenheit'
   weatherLoc: null,        // null = not set yet, { auto: true } = my location, else a city { name, lat, lon }
+  displayName: 'Sajid',    // used in the greeting; empty = just "Good evening"
+  showGreeting: true,      // time-of-day greeting next to the date
+  showSeconds: false,      // small seconds beside the clock
+  clockFont: 'inter',      // 'inter' | 'oswald' | 'mono'
+  clockOpacity: 100,       // 20–100
+  wallDim: 0, wallSat: 100, wallContrast: 100, // wallpaper dimming (0–70 %), saturation and contrast (50–150 %)
+  parallax: false,         // the wallpaper drifts a few pixels with the pointer
+  motion: 'subtle',        // 'off' | 'subtle' | 'enhanced'
+  minimal: false,          // hides everything except clock, search and wallpaper (Alt+M)
+  dockMagnify: true,       // macOS-style magnification while the pointer moves along the dock
+  dockAutoHide: false,     // the dock slides away until the pointer reaches the bottom edge
+  searchPrefixes: true,    // /g /c /ai /gh /p switch the search service
   clockScale: 100,     // % of the default clock size
   clockWeight: 400,    // 200–700 (variable font)
   clockColor: 'default', // 'default' (white, or dark on a light wallpaper) | 'white' | 'dark' | 'w0'–'w4' | 'custom'
@@ -74,13 +88,14 @@ const watchKey = (id) => 'watch:' + id;
 // The clock belongs to the wallpaper on each mode. profile.wallClocks[wallpaperId] keeps
 // position (`top`), the CLOCK_KEYS, and whether the date shows. Switching pictures
 // restores that picture's clock instead of carrying the last one over.
-const CLOCK_KEYS = ['clock24', 'clockMini', 'clockScale', 'clockWeight', 'clockColor', 'clockCustom', 'clockFade'];
+const CLOCK_KEYS = ['clockFont', 'clockOpacity', 'showSeconds', 'clock24', 'clockMini', 'clockScale', 'clockWeight', 'clockColor', 'clockCustom', 'clockFade'];
 const activeOf = (st) => st.profiles.find((p) => p.id === st.activeProfile);
 const wallKey = (p) => p?.wallpaper || 'builtin';
 function clockDefaults(id) {
   const b = BUILTINS[id];
   const d = {};
   for (const k of CLOCK_KEYS) d[k] = DEFAULT_SETTINGS[k];
+  if (state?.legacyClockFont) d.clockFont = state.legacyClockFont; // upgraded installs keep their clock font
   if (b?.clockFade != null) d.clockFade = b.clockFade;
   return d;
 }
@@ -107,7 +122,7 @@ function loadClock(st = state) {
 }
 
 // Settings that always stay the same in both modes, even with separate setups.
-const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'searchHints', 'modesOn', 'splitModes', 'showAdvanced', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck'];
+const SHARED_KEYS = ['searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'searchHints', 'modesOn', 'splitModes', 'showAdvanced', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck'];
 
 /**
  * Bring stored state up to date and line it up with the active mode:
@@ -117,6 +132,14 @@ const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRememb
  */
 function normalize(st) {
   st = migrate(st);
+  const upgrading = !st.premiumV;
+  if (upgrading) { // an install from before the premium layer keeps its look: Oswald clock, no greeting surprises
+    st.legacyClockFont = 'oswald';
+    st.settings.clockFont = st.settings.clockFont || 'oswald';
+    for (const p of st.profiles || []) for (const c of Object.values(p.wallClocks || {})) c.clockFont = c.clockFont || 'oswald';
+    for (const ms of Object.values(st.modeSettings || {})) ms.clockFont = ms.clockFont || 'oswald';
+    st.premiumV = 1;
+  }
   st.settings = { ...DEFAULT_SETTINGS, ...st.settings };
   // "No location" used to mean "my location": keep that for anyone who already had weather on.
   if (!st.wxLocSet) {
@@ -218,6 +241,7 @@ function applyTypeStyle() {
   setClock24(st.clock24); // widgets, weather and Notes follow the clock's 12/24-hour choice
   root.setProperty('--bar-scale', st.barScale / 100);
   document.body.classList.toggle('clock-mini', !!st.clockMini);
+  applyPremiumStyle(st);
   applyClockColor();
   if (typeof updateArrows === 'function') requestAnimationFrame(updateArrows);
   if (typeof fitTopbar === 'function') requestAnimationFrame(fitTopbar);
@@ -228,6 +252,22 @@ function applyTypeStyle() {
 // Two fixed modes. Each keeps its own list of apps.
 const MODES = [
   {
+    id: 'work', name: 'Work',
+    icon: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M3 12.5h18"/></g></svg>',
+    defaults: [
+      ['Claude', 'https://claude.ai/'],
+      ['ChatGPT', 'https://chatgpt.com/'],
+      ['GitHub', 'https://github.com/'],
+      ['Gmail', 'https://mail.google.com/'],
+      ['Google Drive', 'https://drive.google.com/'],
+      ['Figma', 'https://www.figma.com/'],
+      ['Slack', 'https://slack.com/'],
+      ['LinkedIn', 'https://www.linkedin.com/'],
+      ['YouTube', 'https://www.youtube.com/'],
+      ['Google Calendar', 'https://calendar.google.com/'],
+    ],
+  },
+  {
     id: 'chill', name: 'Chill',
     icon: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h1.5a2.5 2.5 0 0 1 0 5H16M8 3.5c-.6.8-.6 1.7 0 2.5M12 3.5c-.6.8-.6 1.7 0 2.5"/></svg>',
     defaults: [
@@ -235,16 +275,8 @@ const MODES = [
       ['Netflix', 'https://www.netflix.com/'],
       ['Prime Video', 'https://www.primevideo.com/'],
       ['Spotify', 'https://open.spotify.com/'],
-    ],
-  },
-  {
-    id: 'work', name: 'Work',
-    icon: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M3 12.5h18"/></g></svg>',
-    defaults: [
-      ['Gmail', 'https://mail.google.com/'],
-      ['Calendar', 'https://calendar.google.com/'],
-      ['GitHub', 'https://github.com/'],
-      ['Notion', 'https://www.notion.so/'],
+      ['Claude', 'https://claude.ai/'],
+      ['ChatGPT', 'https://chatgpt.com/'],
     ],
   },
 ];
@@ -253,17 +285,25 @@ const MAX_MODES = 5;
 const EXTRA_MODE_ICON = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>';
 
 function freshState() {
+  // Work and Chill start as two separate environments (Settings → Modes can merge them again).
+  const work = { ...DEFAULT_SETTINGS, splitModes: true, motion: 'subtle', clockScale: 92, barCount: 11 };
+  const chill = { ...DEFAULT_SETTINGS, splitModes: true, motion: 'enhanced', parallax: true, clockScale: 112, barCount: 8 };
   return {
     v: 2,
-    settings: { ...DEFAULT_SETTINGS },
-    activeProfile: 'chill',
+    premiumV: 1,
+    freshSeed: true, // boot adds Work's starter widgets once
+    settings: { ...work },
+    settingsMode: 'work',
+    modeSettings: { work: { ...work }, chill: { ...chill } },
+    activeProfile: 'work',
     profiles: MODES.map((m) => ({
       id: m.id, name: m.name,
-      apps: m.defaults.map(([name, url]) => ({ id: uid(), name, url, icon: null })),
+      apps: m.defaults.map(([name, url]) => ({ id: uid(), name, url, icon: localIcon(url) })),
       wallpaper: m.id === 'chill' ? 'dusk' : 'builtin',
+      showSearch: true, showWatch: false,
       ...(m.id === 'chill' ? { clock: { clockFade: 30 } } : {}), // Dusk looks best with the clock fading into the hills
     })),
-    prairieDefault: true, duskDefault: true, wxLocSet: true,
+    prairieDefault: true, duskDefault: true, wxLocSet: true, notesAdded: false,
   };
 }
 
@@ -322,24 +362,29 @@ function showIcon(id, src) {
 /* ============================ clock ============================ */
 
 const dateEl = $('#dateText');
+const greetEl = $('#greetText');
 const clockEl = $('#clock');
 let lastMinute = '';
 function tick() {
   const now = new Date();
-  setClock24(state.settings.clock24); // every time on the page follows the clock's 12/24-hour choice
+  const st = state.settings;
+  setClock24(st.clock24); // every time on the page follows the clock's 12/24-hour choice
   let h = now.getHours();
   const m = String(now.getMinutes()).padStart(2, '0');
-  if (!state.settings.clock24) h = h % 12 || 12;
-  const hh = state.settings.clock24 ? String(h).padStart(2, '0') : String(h);
-  const key = hh + ':' + m;
+  if (!st.clock24) h = h % 12 || 12;
+  const hh = st.clock24 ? String(h).padStart(2, '0') : String(h);
+  const sec = st.showSeconds ? ':' + String(now.getSeconds()).padStart(2, '0') : '';
+  const key = hh + ':' + m + sec + '|' + (st.displayName || '') + (st.showGreeting === false);
   if (key !== lastMinute) {
     lastMinute = key;
     clockEl.textContent = `${hh}:${m}`;
+    if (sec) { const sp = document.createElement('span'); sp.className = 'clock-sec'; sp.textContent = sec; clockEl.append(sp); }
     dateEl.textContent = now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+    greetEl.textContent = st.showGreeting === false ? '' : greetingFor(st.displayName, now);
     document.title = 'New Tab';
     if (typeof fitTopbar === 'function') requestAnimationFrame(fitTopbar);
   }
-  setTimeout(tick, 1000 - now.getMilliseconds() + 5);
+  setTimeout(tick, (st.showSeconds ? 1000 : 1000) - now.getMilliseconds() + 5);
 }
 
 /* ============================ top bar ============================ */
@@ -548,7 +593,8 @@ const tip = $('#tip');
 
 function iconSrc(app) {
   if (app.builtin === 'notes') return NOTES_ICON;
-  if (!app.icon) return iconCache.get(app.id) || letterTile(app.name);
+  if (!app.icon) return iconCache.get(app.id) || localIconFor(app.url) || letterTile(app.name);
+  if (app.icon.kind === 'local') return app.icon.src;
   if (app.icon.kind === 'remote') return app.icon.url;
   return iconCache.get(app.id) || letterTile(app.name);
 }
@@ -578,7 +624,7 @@ function tileFor(app) {
     }
   }, { once: false });
   a.append(img);
-  if (!app.icon || inflight.has(app.id)) a.classList.add('loading');
+  if ((!app.icon && !localIconFor(app.url)) || inflight.has(app.id)) a.classList.add('loading');
   return a;
 }
 
@@ -621,7 +667,8 @@ function renderDrawer(apps) {
 }
 
 function needsIcon(app) {
-  if (!app.icon) return true;
+  if (!app.icon) return !localIconFor(app.url); // a bundled icon needs no lookup
+  if (app.icon.kind === 'local') return false;
   const src = app.icon.source;
   if (src === 'custom') return false;
   const stale = app.icon.kind === 'data' && Date.now() - (app.icon.at || 0) > ICON_TTL;
@@ -2021,6 +2068,7 @@ function readWallBrightness() {
 let wallPalette = [];
 function readWallPalette() {
   wallPalette = pictureColors(wallBg);
+  applyAccent(wallPalette[0], true);
   applyClockColor();
   if (sdlg.open) settingsUI.refresh();
 }
@@ -2748,6 +2796,22 @@ const widgets = createWidgetLayer({
 document.addEventListener('visibilitychange', () => { if (!document.hidden && state) addGoogleFolder(); });
 // The first time Gmail accounts are found on this browser, a "Gmail accounts" widget is added
 // for them (once; remove it and it stays gone, and it's always in + → Widgets).
+// A fresh install gets Work's starter widgets once; after that, what you remove stays removed.
+function seedDefaultWidgets() {
+  if (!state.freshSeed) return;
+  delete state.freshSeed;
+  setTimeout(() => {
+    if (state.activeProfile !== 'work') return;
+    // Left column: world clocks, then tasks. Right column: GitHub, then the timer. The clock stays clear.
+    widgets.add('worldclock', { side: 'left', row: 0 });
+    widgets.add('todo', { side: 'left', row: 2 });
+    widgets.add('github', { side: 'right', row: 0 });
+    widgets.add('pomodoro', { side: 'right', row: 2 });
+    save();
+  }, 450);
+  save();
+}
+
 async function addGoogleFolder() {
   if (state.gaccAdded) return;
   const list = await loadGoogleAccounts().catch(() => []);
@@ -2869,12 +2933,14 @@ async function boot() {
   applyNight();
   applyWidgetsShown();
   applySearchOn(); searchUI.refresh();
+  bindMinimal(() => !!state.settings.minimal, (v) => { state.settings.minimal = v; save(); applyPremiumStyle(state.settings); if (sdlg.open) settingsUI.refresh(); });
   tick();
   renderProfiles();
   await renderDock();
   // The widgets' area ends above the bar and Keep watching: lay them out once those are drawn.
   await renderContinue().catch(() => {});
   showWidgetsFirst();
+  seedDefaultWidgets();
   refreshWeather();
   addGoogleFolder();
   setTimeout(showClockFirst, 1500); // a wallpaper that never loads still gets its clock

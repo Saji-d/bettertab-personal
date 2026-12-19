@@ -6,6 +6,7 @@
   <title>New Tab</title>
   <link rel="icon" type="image/png" href="assets/favicon.png">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="premium.css">
 </head>
 <body>
   <!-- Wallpaper, clock, then the mountain cut-out on top so the clock sits behind the peaks -->
@@ -14,7 +15,7 @@
 
   <section class="time clock-hold" aria-live="off"><!-- held until placed: see showClockFirst in app.js -->
     <div class="date" id="date">
-      <span id="dateText"></span>
+      <span id="greetText"></span><span class="greet-sep" aria-hidden="true">·</span><span id="dateText"></span>
       <span class="weather" id="weather" hidden>
         <span class="wx-sep" aria-hidden="true"></span>
         <span class="wx-icon" id="wxIcon"></span>
