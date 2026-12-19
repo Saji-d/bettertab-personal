@@ -9,20 +9,22 @@
   <link rel="stylesheet" href="premium.css">
 </head>
 <body>
-  <!-- Wallpaper, clock, then the mountain cut-out on top so the clock sits behind the peaks -->
+  <!-- Wallpaper layers frame the clock between the background and the cut-out. -->
   <img class="wall" id="wallBg" alt="" draggable="false">
+  <canvas class="wall-animation" id="wallAnimation" aria-hidden="true" hidden></canvas>
   <div class="sky-shade"></div>
 
   <section class="time clock-hold" aria-live="off"><!-- held until placed: see showClockFirst in app.js -->
+    <div class="greeting" id="greetText"></div>
+    <div class="clock" id="clock"></div>
     <div class="date" id="date">
-      <span id="greetText"></span><span class="greet-sep" aria-hidden="true">·</span><span id="dateText"></span>
+      <span id="dateText"></span>
       <span class="weather" id="weather" hidden>
         <span class="wx-sep" aria-hidden="true"></span>
         <span class="wx-icon" id="wxIcon"></span>
         <span class="wx-temp" id="wxTemp"></span>
       </span>
     </div>
-    <div class="clock" id="clock"></div>
   </section>
 
   <img class="wall wall-fg" id="wallFg" alt="" draggable="false">
@@ -154,7 +156,10 @@
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
     </div>
-    <div class="sp-body" id="settingsBody"></div>
+    <div class="sp-workspace">
+      <nav class="sp-nav" id="settingsNav" aria-label="Settings sections"></nav>
+      <div class="sp-body" id="settingsBody"></div>
+    </div>
   </dialog>
 
   <!-- + menu: add apps or widgets -->

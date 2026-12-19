@@ -127,7 +127,7 @@ function contour(ctx) {
 }
 
 function branches(ctx) {
-  background(ctx, '#10131a', '#171b22', '#313d4c80', 1080, 570, 640);
+  background(ctx, '#10131a', '#171b22', '#384e669c', 1040, 558, 700);
   const rand = seeded(128);
   for (let x = 80; x < W; x += 24) {
     for (let y = 38; y < H; y += 24) {
@@ -141,7 +141,9 @@ function branches(ctx) {
     { y: 562, x: 315, points: [441, 673, 1066, 1280], color: '#99a6a0' },
     { y: 624, x: 502, points: [780, 850, 1280, 1420], color: '#798297' },
     { y: 693, x: 200, points: [352, 495, 713, 870], color: '#84949e' },
-    { y: 386, x: 590, points: [810, 917, 1179, 1385], color: '#8097a8' },
+    { y: 386, x: 590, points: [810, 917, 1179, 1385], color: '#9eb6cc' },
+    { y: 739, x: 920, points: [1085, 1195, 1400, 1540], color: '#8295b6' },
+    { y: 333, x: 82, points: [185, 335, 447, 553], color: '#8aa6b6' },
   ];
   paths.forEach(({ y, x, points, color }, i) => {
     const end = points.at(-1);
@@ -149,7 +151,7 @@ function branches(ctx) {
       const [fork, merge] = points;
       line(ctx, [[fork - 55, 450], [fork - 42, 450], [fork, y], [merge, y], [end, y]], color + '75', 2);
     }
-    line(ctx, [[x, y], [end, y]], color + '83', i === 0 ? 2 : 1.2);
+    line(ctx, [[x, y], [end, y]], color + 'aa', i === 0 ? 2.7 : 1.7);
     for (let j = 0; j < 8; j++) {
       const cx = x + (end - x) * (j + 0.1 + rand() * 0.8) / 8;
       ctx.beginPath();
@@ -175,15 +177,15 @@ function branches(ctx) {
 function alloy(ctx) {
   background(ctx, '#11161d', '#1a2129', '#36465672', 1060, 627);
   const rand = seeded(327);
-  for (let slab = 5; slab >= 0; slab--) {
-    const x = 420 + slab * 164;
-    const y = 131 + slab * 78;
+  for (let slab = 2; slab >= 0; slab--) {
+    const x = 154 + slab * 415;
+    const y = 204 + slab * 98;
     const body = [[x, y + 430], [x + 510, y + 10], [x + 684, y + 81], [x + 220, y + 628]];
     const bevel = [[x, y + 430], [x + 220, y + 628], [x + 220, y + 651], [x, y + 460]];
     polygon(ctx, bevel, '#0c1118', '#58677669');
     polygon(ctx, [[x + 684, y + 81], [x + 220, y + 628], [x + 220, y + 651], [x + 684, y + 100]], '#252e36');
     const finish = linear(ctx, x, y + 310, x + 350, y + 625, [
-      [0, '#19222b'], [0.34, '#303d48'], [0.55, '#65727a'], [0.61, '#47535d'], [0.83, '#242e37'], [1, '#151b22'],
+      [0, '#19222b'], [0.34, '#303d48'], [0.55, '#485967'], [0.67, '#364450'], [0.83, '#242e37'], [1, '#151b22'],
     ]);
     const shape = polygon(ctx, body, finish);
     ctx.save();
@@ -370,17 +372,19 @@ function clerestory(ctx) {
 }
 
 function sourceTrace(ctx) {
-  background(ctx, '#10151e', '#161e27', '#43526892', 1120, 566, 590);
+  background(ctx, '#10151e', '#161e27', '#415971aa', 1100, 580, 720);
   const rand = seeded(1012);
   const instructions = ['map      node → value', 'match    edge.weight', 'return   path', 'yield    frame', 'fold     samples', 'let      phase = 0', 'branch   stable', 'sample   field'];
   for (let block = 0; block < 6; block++) {
     const x = [155, 425, 502, 730, 1025, 1260][block];
     const y = [484, 626, 408, 559, 339, 521][block];
-    const rows = 11 + Math.floor(rand() * 9);
+    const rows = 12 + Math.floor(rand() * 9);
+    ctx.fillStyle = '#0c172450';
+    ctx.fillRect(x - 10, y - 47, 204, rows * 13 + 53);
     line(ctx, [[x, y - 19], [x + 185, y - 19]], '#76889780');
     line(ctx, [[x + 16, y], [x + 16, y + rows * 13]], '#7c92a23b');
     ctx.font = '13px monospace';
-    ctx.fillStyle = '#8e9ca681';
+    ctx.fillStyle = '#9fb3c3b8';
     ctx.fillText(['iterate', 'assemble', 'dispatch', 'resolve', 'interpolate', 'render'][block], x, y - 27);
     for (let row = 0; row < rows; row++) {
       const iy = y + row * 13;
@@ -388,11 +392,11 @@ function sourceTrace(ctx) {
       ctx.fillStyle = '#6e879d4d';
       ctx.fillRect(x + 3, iy - 4, row % 4 === 0 ? 4 : 2, 2);
       if (row % 5 === 0) {
-        ctx.fillStyle = '#a1b5bd99';
+        ctx.fillStyle = '#b5cad2ba';
         ctx.fillText(instructions[(block * 2 + row) % instructions.length], x + indent, iy);
       } else {
         for (let op = 0; op < 4; op++) {
-          ctx.fillStyle = op === 0 ? '#86a5ba91' : '#8a9baf59';
+          ctx.fillStyle = op === 0 ? '#97b8d2b0' : '#93afc286';
           ctx.fillRect(x + indent + op * 27, iy - 4, 5 + rand() * 16, 1.5);
         }
       }
@@ -467,9 +471,10 @@ function harbor(ctx, fg) {
 }
 
 function field(ctx) {
-  background(ctx, '#111622', '#131d29', '#3f566b92', 1104, 602, 690);
+  background(ctx, '#111622', '#131d29', '#4b6489a9', 1040, 580, 760);
   const layers = [
-    { y: 624, height: 144, shade: '#70839553', shift: 50 },
+    { y: 535, height: 210, shade: '#556d9a4c', shift: 60 },
+    { y: 602, height: 160, shade: '#7993b16a', shift: 88 },
     { y: 670, height: 169, shade: '#869c9f42', shift: 105 },
     { y: 739, height: 134, shade: '#5979826b', shift: 150 },
     { y: 819, height: 108, shade: '#405b7388', shift: 182 },
@@ -484,6 +489,13 @@ function field(ctx) {
     ctx.restore();
   }
   glow(ctx, 58, 782, 721, '#11202e8c');
+  const haze = seeded(890);
+  for (let i = 0; i < 650; i++) {
+    const x = 95 + haze() * 1430, y = 405 + haze() * 350;
+    const size = i % 11 === 0 ? 1.35 : 0.75;
+    ctx.fillStyle = i % 11 === 0 ? '#b2c8de65' : '#9db9d12d';
+    ctx.fillRect(x, y, size, size);
+  }
 }
 
 function orbit(ctx) {

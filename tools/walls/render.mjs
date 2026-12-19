@@ -58,9 +58,10 @@ async function proof(mode, path, width) {
   await writeFile(path, Buffer.from(data, 'base64'));
 }
 
-async function generate() {
+async function generate(ids) {
+  for (const id of ids) assert(WALLPAPERS.some((wall) => wall.id === id), `Unknown wallpaper: ${id}`);
   const budgets = { 1920: 250_000, 2560: 450_000, 3840: 900_000, 480: 30_000 };
-  for (const wallpaper of WALLPAPERS) {
+  for (const wallpaper of WALLPAPERS.filter((wall) => !ids.length || ids.includes(wall.id))) {
     for (const width of [1920, 2560, 3840, 480]) {
       const depth = Boolean(wallpaper.fg && width !== 480);
       const paths = [wallpaper.files[width] || wallpaper.thumb, depth && wallpaper.fg[width]];
@@ -150,7 +151,7 @@ try {
 
   const [mode = 'generate', path, width = '1920'] = process.argv.slice(2);
   switch (mode) {
-    case 'generate': await generate(); break;
+    case 'generate': await generate(process.argv.slice(3)); break;
     case 'benchmark':
       browserSocket = new WebSocket(`ws://127.0.0.1:${debuggingPort}${browserPath}`);
       await once(browserSocket, 'open');
