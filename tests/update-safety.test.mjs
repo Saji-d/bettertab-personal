@@ -119,13 +119,20 @@ test('v1 can still install BetterTab.zip, and a later update prefers that name',
   assert.ok(compareVersions('1.0.1', '1.0.0') > 0);
 
   const man = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
-  assert.equal(man.name, 'BetterTab');
+  assert.equal(man.name, 'BetterTab Personal');
   assert.match(man.version, /^\d+(\.\d+){0,3}$/);
 });
 
-test('Prime Video matches cover watched storefronts and not other Amazon pages', () => {
+test('Prime Video matches cover watched storefronts and not other Amazon pages', async () => {
+  // Watch scripts are no longer in the manifest (that would grant those sites at install): they are
+  // registered from permissions you grant. perms.js and background.js must list the same sites.
+  const { FEATURE_ORIGINS } = await import('../js/perms.js');
+  const bg = readFileSync(new URL('../js/background.js', import.meta.url), 'utf8');
+  const prime = { matches: FEATURE_ORIGINS.prime };
+  for (const m of prime.matches) assert.ok(bg.includes(`'${m}'`), 'background.js lists ' + m);
   const man = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
-  const prime = man.content_scripts.find((s) => (s.js || []).includes('js/watch-prime.js'));
+  assert.equal(man.content_scripts, undefined);
+  assert.equal(JSON.stringify(man.host_permissions).includes('all_urls'), false);
   const hosts = ['amazon.ca', 'amazon.com.au', 'amazon.com.mx', 'amazon.co.jp', 'amazon.fr', 'amazon.es', 'amazon.it', 'amazon.com', 'amazon.co.uk', 'amazon.de', 'amazon.in'];
   for (const host of hosts) {
     assert.ok(prime.matches.some((m) => m === `*://*.${host}/gp/video/*`), host);
