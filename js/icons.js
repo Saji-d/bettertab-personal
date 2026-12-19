@@ -127,8 +127,24 @@ function parseSizes(s) {
 }
 
 /** Fetch the page once and collect its name + icon candidates. */
+// Icon lookups that reach other sites (the site itself, the App Store, Google's favicon service) are
+// off unless "Look up icons online" is on in Settings → Privacy. Without it a link gets a bundled
+// icon, else the browser's own favicon for the site (read locally, no request), else a letter tile.
+let online = false;
+export const setOnlineIcons = (v) => { online = !!v; };
+export const onlineIcons = () => online;
+/** The browser's cached favicon for a site: local to this computer, nothing is requested. */
+export function localFaviconUrl(pageUrl, size = 64) {
+  if (!hasChrome) return null;
+  const u = new URL(chrome.runtime.getURL('/_favicon/'));
+  u.searchParams.set('pageUrl', pageUrl);
+  u.searchParams.set('size', String(size));
+  return u.href;
+}
+
 export async function scanPage(pageUrl) {
   const result = { name: '', candidates: [], trusted: true };
+  if (!online) return { ...result, name: prettyName(pageUrl), trusted: false };
   let doc, base;
   try {
     const r = await fetchT(pageUrl, { headers: { Accept: 'text/html' } }, 8000);
@@ -419,6 +435,16 @@ export async function resolveIcon(pageUrl, { brandfetchId = '', skipBrandfetch =
 }
 
 export async function resolveLocalIcon(pageUrl, { page = null, name = '', afterOwnIcon = null, withBare = false } = {}) {
+  if (!online) { // no outside requests: the browser's own favicon, else a letter tile
+    const fav = localFaviconUrl(pageUrl, 64);
+    if (fav) {
+      try {
+        const img = await loadImage(fav);
+        if (imgSize(img) >= 16) { const dataUrl = renderTile(img, 'favicon', { keep: true }); if (img._objectUrl) URL.revokeObjectURL(img._objectUrl); return { kind: 'data', dataUrl, source: 'favicon' }; }
+      } catch { /* no cached favicon */ }
+    }
+    return { kind: 'data', dataUrl: letterTile(name || prettyName(pageUrl)), source: 'letter' };
+  }
   page = page || (await scanPage(pageUrl));
   const domain = domainOf(pageUrl);
   const ranked = page.trusted === false ? [] : rankCandidates(page.candidates || []);

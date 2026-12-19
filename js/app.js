@@ -1,7 +1,7 @@
 import { note } from './quiet-errors.js'; // first: keeps handled failures off chrome://extensions
 import * as store from './store.js';
 import {
-  normalizeUrl, prettyName, scanPage, resolveIcon, resolveLocalIcon,
+  normalizeUrl, prettyName, scanPage, resolveIcon, resolveLocalIcon, setOnlineIcons, localFaviconUrl,
   iconFromImageUrl, iconFromFile, letterTile, SOURCE_LABEL, ICON_PIPELINE,
 } from './icons.js';
 import { fetchCurrent, searchCities, currentPosition, iconSvg, describe } from './weather.js';
@@ -15,7 +15,7 @@ import { setClock24 } from './timefmt.js';
 import { loadGoogleAccounts } from './google-widget.js';
 import { greetingFor, applyPremiumStyle, applyAccent, bindMinimal, CLOCK_FONT_OPTIONS } from './premium.js';
 import { localIconFor, localIcon } from './local-icons.js';
-import { requestOrigins, hasOrigins, FEATURE_ORIGINS } from './perms.js';
+import { requestOrigins, hasOrigins, revokeOrigins, FEATURE_ORIGINS } from './perms.js';
 import { checkForUpdate, dismissUpdate, currentVersion, REPO } from './updates.js';
 import { canUpdateInPlace, installUpdate, forgetFolder, folderName, JUST_UPDATED } from './updater.js';
 import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './palette.js';
@@ -66,6 +66,7 @@ const DEFAULT_SETTINGS = {
   minimal: false,          // hides everything except clock, search and wallpaper (Alt+M)
   dockMagnify: true,       // macOS-style magnification while the pointer moves along the dock
   dockAutoHide: false,     // the dock slides away until the pointer reaches the bottom edge
+  onlineIcons: false,      // look icons up on the web (the site, App Store, Google); off = bundled and local only
   searchPrefixes: true,    // /g /c /ai /gh /p switch the search service
   clockScale: 100,     // % of the default clock size
   clockWeight: 400,    // 200–700 (variable font)
@@ -225,6 +226,7 @@ function setSplitModes(on) {
 /** Re-apply everything that depends on settings (after a mode swap or sync). */
 function applyAllSettings() {
   lastMinute = '';
+  setOnlineIcons(state.settings.onlineIcons === true);
   applyWidgetsShown();
   applyTypeStyle();
   applyNight();
@@ -1359,7 +1361,7 @@ async function renderPopular({ fan = false } = {}) {
     b.querySelector('.pop-name').textContent = name;
     const img = b.querySelector('img');
     img.referrerPolicy = 'strict-origin-when-cross-origin';
-    img.src = hit ? popSrc(hit) : `https://www.google.com/s2/favicons?domain=${host}&sz=64`;
+    img.src = hit ? popSrc(hit) : (localIconFor('https://' + host) || localFaviconUrl('https://' + host) || letterTile(name));
     img.onerror = () => { img.onerror = null; img.parentElement.classList.add('full'); img.src = letterTile(name); };
     if (!popFresh(saved)) queuePopIcon(name, url, host);
     b.addEventListener('click', async () => {
@@ -1470,11 +1472,99 @@ const typeSlider = (key, label, min, max, step, format) => ({
   type: 'slider', key, label, min, max, step, format, onChange: () => applyTypeStyle(),
 });
 
+
+/* ---- helpers for the premium settings ---- */
+// Per-section reset: put just these settings back to their defaults.
+function resetSection(keys, after) {
+  for (const k of keys) { if (k in DEFAULT_SETTINGS) state.settings[k] = DEFAULT_SETTINGS[k]; else delete state.settings[k]; }
+  save(); lastMinute = ''; applyAllSettings(); after?.(); settingsUI.refresh();
+}
+const resetItem = (label, keys, after) => ({
+  type: 'buttons', label: 'Reset this section', hint: `Only ${label}. Everything else stays as it is.`,
+  buttons: [{ label: 'Reset', kind: 'danger-ghost', onClick: () => resetSection(keys, after) }],
+});
+const SEG_MOTION = [{ value: 'off', label: 'Off' }, { value: 'subtle', label: 'Subtle' }, { value: 'enhanced', label: 'Enhanced' }];
+
+// Optional permissions, with what each one is for. Granting is a click; so is taking it back.
+const OPTIONAL_ACCESS = [
+  { id: 'gmail', label: 'Gmail accounts', origins: () => FEATURE_ORIGINS.gmail, extra: ['declarativeNetRequestWithHostAccess'], why: 'Reads which Gmail accounts are signed in, to link each inbox. Only for the Gmail accounts widget.' },
+  { id: 'sites', label: 'Look up icons online', origins: () => FEATURE_ORIGINS.sites, why: 'Lets BetterTab read a site’s own icon and name when you add a link (and ask the App Store and Google for icons).', setting: 'onlineIcons' },
+  { id: 'prime', label: 'Keep watching: Prime Video', origins: () => FEATURE_ORIGINS.prime, why: 'A small script on Prime Video pages remembers where you stopped. Saved only on this computer.' },
+  { id: 'netflix', label: 'Keep watching: Netflix', origins: () => FEATURE_ORIGINS.netflix, why: 'Same, for Netflix.' },
+  { id: 'hotstar', label: 'Keep watching: JioHotstar', origins: () => FEATURE_ORIGINS.hotstar, why: 'Same, for JioHotstar.' },
+];
+async function renderAccessRows(el) {
+  if (el.dataset.drawing) return;
+  el.dataset.drawing = '1';
+  const rows = [];
+  for (const a of OPTIONAL_ACCESS) rows.push({ a, on: await hasOrigins(a.origins()) });
+  el.replaceChildren();
+  for (const { a, on } of rows) {
+    const row = document.createElement('div');
+    row.className = 's-row';
+    const label = document.createElement('div'); label.className = 's-label';
+    const t = document.createElement('div'); t.className = 's-title'; t.textContent = a.label;
+    const h = document.createElement('div'); h.className = 's-note'; h.textContent = (on ? 'Allowed. ' : 'Not allowed. ') + a.why;
+    label.append(t, h);
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn sm ' + (on ? 'danger-ghost' : 'ghost'); b.textContent = on ? 'Revoke' : 'Allow';
+    b.addEventListener('click', async () => {
+      if (on) { await revokeOrigins(a.origins()); if (a.setting) { state.settings[a.setting] = false; save(); applyAllSettings(); } }
+      else { const ok = await requestOrigins(a.origins(), a.extra || []); if (ok && a.setting) { state.settings[a.setting] = true; save(); applyAllSettings(); } }
+      el.dataset.drawing = ''; renderAccessRows(el);
+    });
+    row.append(label, b);
+    el.append(row);
+  }
+  el.dataset.drawing = '';
+}
+const ENDPOINTS = [
+  ['Weather', 'api.open-meteo.com, geocoding-api.open-meteo.com', 'Only if Weather is on. Sends the coordinates or city you chose.'],
+  ['GitHub widget', 'github.com, api.github.com', 'Only if you add the GitHub widget. Sends the username you typed (and your token, to api.github.com only, if you add one).'],
+  ['Update notice', 'api.github.com', 'Off in this copy. If you turn it on, asks once a day for the latest release. Never installs anything by itself.'],
+  ['Icons online', 'the site you add, itunes.apple.com, www.google.com, cdn.brandfetch.io', 'Only with “Look up icons online” allowed. Sends the site address or app name.'],
+  ['Search', 'the service you pick (Google, Claude, ChatGPT, Perplexity, GitHub…)', 'Only when you press Enter. Your text goes to that service, nowhere else.'],
+  ['Everything else', 'none', 'Clock, dock, notes, tasks, wallpapers and the depth effect never leave this computer. There is no analytics.'],
+];
+function renderEndpoints(el) {
+  el.replaceChildren();
+  const box = document.createElement('div'); box.className = 's-label';
+  const t = document.createElement('div'); t.className = 's-title'; t.textContent = 'What contacts the internet';
+  box.append(t);
+  for (const [what, where, note] of ENDPOINTS) {
+    const p = document.createElement('div'); p.className = 's-note';
+    const b = document.createElement('b'); b.textContent = what + ': ';
+    p.append(b, document.createTextNode(where + '. ' + note));
+    box.append(p);
+  }
+  el.append(box);
+}
+
 // ---- The settings, by section. Add new settings here. ----
 const SETTINGS = [
   {
+    id: 'appearance',
+    title: 'Appearance',
+    icon: ICON.about,
+    summary: () => `${state.settings.displayName ? 'Hello, ' + state.settings.displayName : 'No name'}${state.settings.minimal ? ' · minimal' : ''}`,
+    items: [
+      { type: 'text', key: 'displayName', label: 'Your name', placeholder: 'Shown in the greeting', hint: 'Used only in the greeting on this computer', onChange: () => { lastMinute = ''; applyTypeStyle(); } },
+      { type: 'toggle', key: 'showGreeting', label: 'Greeting', hint: 'Good morning, afternoon or evening', onChange: () => { lastMinute = ''; applyTypeStyle(); } },
+      {
+        type: 'toggle', label: 'Minimal mode', hint: 'Hides everything but the clock, search and picture. Alt+M, or Esc to leave. Hover the top or bottom to bring things back.',
+        get: () => !!state.settings.minimal, set: (v) => { state.settings.minimal = v; save(); applyTypeStyle(); },
+      },
+      {
+        type: 'segment', label: 'New widgets look', hint: 'Dark glass matches the rest. “Original” keeps each widget’s own light card.',
+        options: [{ value: 'glass', label: 'Dark glass' }, { value: 'own', label: 'Original' }],
+        get: () => state.settings.widgetDefaultLook || 'glass', set: (v) => { state.settings.widgetDefaultLook = v; save(); },
+      },
+      resetItem('appearance', ['displayName', 'showGreeting', 'minimal', 'widgetDefaultLook']),
+    ],
+  },
+  {
     id: 'wallpaper',
-    title: 'Wallpaper',
+    title: 'Wallpaper & Depth',
     icon: ICON.wallpaper,
     summary: () => `${modesOn() ? profile().name + ': ' : ''}${currentWallRec?.name || BUILTINS[profile().wallpaper]?.name || 'Mountains'}${state.settings.wallBlur ? ' · blurred' : ''}`,
     items: [
@@ -1498,7 +1588,12 @@ const SETTINGS = [
         },
         refresh: () => renderEngineRow(),
       },
-      { type: 'slider', key: 'wallBlur', label: 'Wallpaper blur', advanced: true, min: 0, max: 20, step: 1, format: (v) => (+v ? String(v) : 'Off'), onChange: () => applyTypeStyle() },
+      { type: 'slider', key: 'wallBlur', label: 'Wallpaper blur', min: 0, max: 20, step: 1, format: (v) => (+v ? String(v) : 'Off'), onChange: () => applyTypeStyle() },
+      { type: 'slider', key: 'wallDim', label: 'Dim', hint: 'Darkens the picture so the clock stays readable', min: 0, max: 70, step: 1, format: (v) => (+v ? v + '%' : 'Off'), onChange: () => applyTypeStyle() },
+      { type: 'slider', key: 'wallSat', label: 'Saturation', min: 0, max: 150, step: 1, format: pct, onChange: () => applyTypeStyle() },
+      { type: 'slider', key: 'wallContrast', label: 'Contrast', min: 60, max: 140, step: 1, format: pct, onChange: () => applyTypeStyle() },
+      { type: 'toggle', key: 'parallax', label: 'Pointer parallax', hint: 'The picture shifts a few pixels as the pointer moves. Needs Motion above Off.', onChange: () => applyTypeStyle() },
+      resetItem('the picture adjustments', ['wallBlur', 'wallDim', 'wallSat', 'wallContrast', 'parallax']),
     ],
   },
   {
@@ -1513,7 +1608,10 @@ const SETTINGS = [
         get: currentClockTop, set: setClockTop, off: () => !!state.settings.clockMini,
       },
       { ...typeSlider('clockScale', 'Size', 50, 150, 1, pct), off: () => !!state.settings.clockMini },
-      { ...typeSlider('clockWeight', 'Weight', 200, 700, 1), advanced: true, off: () => !!state.settings.clockMini },
+      { type: 'segment', key: 'clockFont', label: 'Font', options: CLOCK_FONT_OPTIONS.map(([value, label]) => ({ value, label })), onChange: () => applyTypeStyle(), off: () => !!state.settings.clockMini },
+      { ...typeSlider('clockWeight', 'Weight', 100, 700, 1), off: () => !!state.settings.clockMini },
+      { type: 'slider', key: 'clockOpacity', label: 'Opacity', min: 20, max: 100, step: 1, format: pct, onChange: () => applyTypeStyle(), off: () => !!state.settings.clockMini },
+      { type: 'toggle', key: 'showSeconds', label: 'Show seconds', hint: 'Small, beside the time', onChange: () => { lastMinute = ''; }, off: () => !!state.settings.clockMini },
       {
         type: 'slider', label: 'Fade', hint: 'Fades out toward the bottom, into the scene', advanced: true, min: 0, max: 100, step: 5, format: (v) => (+v ? v + '%' : 'Off'),
         get: () => state.settings.clockFade ?? 0, set: (v) => { state.settings.clockFade = +v; applyClockColor(); save(); },
@@ -1526,7 +1624,7 @@ const SETTINGS = [
         onChange: (v) => { setClock24(v); lastMinute = ''; widgets.reset(); },
       },
       {
-        type: 'toggle', label: 'Show date', advanced: true, hint: 'The day and date above the time',
+        type: 'toggle', label: 'Show date', hint: 'The day and date above the time',
         get: () => state.settings.showDate !== false, set: (v) => { state.settings.showDate = v; save(); }, onChange: () => applyTypeStyle(),
       },
       {
@@ -1534,12 +1632,12 @@ const SETTINGS = [
         hint: 'In line with the mode switch',
         onChange: () => { applyTypeStyle(); settingsUI.refresh(); },
       },
-      { type: 'buttons', buttons: [{ label: 'Reset clock', onClick: resetClock }] },
+      { type: 'buttons', label: 'Reset this section', hint: 'Only the clock', buttons: [{ label: 'Reset', kind: 'danger-ghost', onClick: resetClock }] },
     ],
   },
   {
     id: 'search',
-    title: 'Search',
+    title: 'Search & AI',
     icon: ICON.search,
     summary: () => (!searchShown() ? (modesOn() ? `Off in ${profile().name}` : 'Off') : `${(ENGINES.find((e) => e.id === state.settings.searchEngine) || ENGINES[0]).name}${state.settings.searchApps === false ? '' : ' · finds your apps too'}`),
     items: [
@@ -1557,6 +1655,10 @@ const SETTINGS = [
           if (!sel.options.length) for (const e of ENGINES) sel.add(new Option(e.name, e.id));
           sel.value = state.settings.searchEngine || 'google';
         },
+      },
+      {
+        type: 'toggle', key: 'searchPrefixes', label: 'Command prefixes', when: () => searchShown(),
+        hint: 'Start with /g Google, /c Claude, /ai ChatGPT, /gh GitHub or /p Perplexity. Alt+↑/↓ switches service. Ctrl+Enter copies your text and opens the AI site. Nothing is sent for you.',
       },
       {
         type: 'toggle', label: 'Remember last service', advanced: true, when: () => searchShown(),
@@ -1587,7 +1689,7 @@ const SETTINGS = [
   },
   {
     id: 'appbar',
-    title: 'App bar',
+    title: 'Application dock',
     icon: ICON.bar,
     summary: () => `${state.settings.barStyle === 'drawer' ? 'Drawer' : 'Bar'} · ${state.settings.barCount} icons · ${state.settings.barScale}% size`,
     items: [
@@ -1598,7 +1700,9 @@ const SETTINGS = [
         onChange: () => renderDock(),
       },
       { type: 'slider', key: 'barScale', label: 'Bar size', min: 70, max: 150, step: 1, format: pct, onChange: () => applyTypeStyle() },
-      { type: 'slider', key: 'barCount', label: 'Icons shown', min: 3, max: 16, step: 1, advanced: true, onChange: () => renderDock() },
+      { type: 'slider', key: 'barCount', label: 'Icons shown', min: 3, max: 16, step: 1, onChange: () => renderDock() },
+      { type: 'toggle', key: 'dockMagnify', label: 'Magnify on hover', hint: 'Icons grow smoothly under the pointer. Off when Motion is Off.', onChange: () => applyTypeStyle() },
+      { type: 'toggle', key: 'dockAutoHide', label: 'Auto-hide', hint: 'The dock slides away until the pointer reaches the bottom edge', onChange: () => applyTypeStyle() },
       {
         type: 'toggle', key: 'appsNewTab', label: 'Open apps in a new tab', advanced: true,
         hint: 'Keeps this page open behind them', onChange: () => renderDock(),
@@ -1612,6 +1716,7 @@ const SETTINGS = [
           renderDock();
         },
       },
+      resetItem('the dock', ['barStyle', 'barCount', 'barScale', 'dockMagnify', 'dockAutoHide'], () => renderDock()),
       {
         type: 'buttons', label: 'App icons', hint: 'Look up every icon in this mode again', advanced: true,
         buttons: [{
@@ -1726,10 +1831,39 @@ const SETTINGS = [
     ],
   },
   {
+    id: 'motion',
+    title: 'Motion',
+    icon: ICON.clock,
+    summary: () => ({ off: 'Off', subtle: 'Subtle', enhanced: 'Enhanced' }[state.settings.motion] || 'Subtle'),
+    items: [
+      {
+        type: 'segment', key: 'motion', label: 'Animation',
+        hint: () => ({ off: 'No animation at all', enhanced: 'Larger dock magnification and a very slow drift on the wallpaper (paused when the tab is hidden)' }[state.settings.motion] || 'Short, quiet transitions. Nothing loops.'),
+        options: SEG_MOTION, onChange: () => applyTypeStyle(),
+      },
+      { type: 'toggle', key: 'dockMagnify', label: 'Dock magnification', onChange: () => applyTypeStyle() },
+      { type: 'toggle', key: 'parallax', label: 'Pointer parallax', onChange: () => applyTypeStyle() },
+      { type: 'custom', render: (el) => { el.innerHTML = '<div class="s-label"><div class="s-note">Your system’s “reduce motion” setting always wins: it turns all of this off.</div></div>'; } },
+      resetItem('motion', ['motion', 'dockMagnify', 'parallax']),
+    ],
+  },
+  {
+    id: 'privacy',
+    title: 'Privacy & Permissions',
+    icon: ICON.about,
+    summary: () => 'Nothing optional is on until you allow it',
+    items: [
+      { type: 'custom', render: renderEndpoints },
+      { type: 'custom', render: (el) => { renderAccessRows(el); }, refresh: (el) => { if (!el.contains(document.activeElement)) renderAccessRows(el); } },
+      {
+        type: 'custom', render: (el) => { el.innerHTML = '<div class="s-label"><div class="s-note">Settings, notes and tasks are stored by your browser on this computer. That is local storage, not a vault: don’t keep passwords in notes. Access tokens are never included in backups.</div></div>'; },
+      },
+    ],
+  },
+  {
     id: 'data',
-    title: 'Backup',
+    title: 'Backup & Restore',
     icon: ICON.data,
-    advanced: true,
     summary: () => 'Save or restore your apps and settings',
     items: [
       {
@@ -1821,7 +1955,7 @@ async function resetClock() {
 
 async function exportBackup() {
   const all = await store.getAll();
-  for (const k of Object.keys(all)) if (/^(pinterest|gitlab|jira|gacc|upd):/.test(k) || k === POP_KEY) delete all[k]; // sign-in and caches stay on this computer
+  for (const k of Object.keys(all)) if (/^(pinterest|gitlab|jira|gacc|upd|ghauth):/.test(k) || k === POP_KEY) delete all[k]; // sign-in and caches stay on this computer
   // The Events widget's calendar link is a secret address (anyone with it can read the calendar):
   // it stays on this computer too. After a restore, the widget asks to connect again.
   for (const p of all.state?.profiles || []) {
@@ -2928,6 +3062,7 @@ async function boot() {
   // Load every mode's icons before widgets draw, so app folders show real icons, not letters.
   await loadIcons(state.profiles.flatMap((p) => p.apps));
   document.body.dataset.mode = state.activeProfile;
+  setOnlineIcons(state.settings.onlineIcons === true);
   applyTypeStyle();
   initSettings();
   applyWallpaper();
