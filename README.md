@@ -1,275 +1,223 @@
-# BetterTab Personal Edition
+<div align="center">
+  <img src="assets/banner.svg" alt="BetterTab Personal banner" width="100%">
 
-A private, dark and cinematic fork of [BetterTab](https://github.com/rahul-codes-insta/better-tab) (MIT, see `LICENSE`) for daily developer use. Branch: `personal-premium`. Plain HTML, CSS and JavaScript; no build step, no backend, no telemetry.
+  <p><code>My own dark, quiet new tab for Chrome: a clock, one wide search bar, a dock and only the widgets I actually use</code></p>
 
-![Work mode](docs/screenshots/after-work-1440.png)
-![Chill mode](docs/screenshots/after-chill-1440.png)
+  <p>
+    <a href="https://github.com/Saji-d/bettertab-personal"><img src="https://img.shields.io/badge/SOURCE-Saji--d%2Fbettertab--personal-8b7cf6?style=for-the-badge&logo=github&logoColor=8b7cf6&labelColor=0B0E1A" alt="Source code"></a>
+    <img src="https://img.shields.io/badge/TESTS-79_PASSING-34d399?style=for-the-badge&labelColor=0B0E1A" alt="79 tests passing">
+    <img src="https://img.shields.io/badge/STATUS-DAILY_DRIVER-fbbf24?style=for-the-badge&labelColor=0B0E1A" alt="Status: daily driver">
+    <img src="https://img.shields.io/badge/LICENSE-MIT-8b7cf6?style=for-the-badge&labelColor=0B0E1A" alt="MIT license">
+  </p>
 
-## What this fork adds
+  <p>
+    <img src="https://img.shields.io/badge/JavaScript-0B0E1A?style=flat-square&logo=javascript&logoColor=8b7cf6" alt="JavaScript">
+    <img src="https://img.shields.io/badge/HTML5-0B0E1A?style=flat-square&logo=html5&logoColor=8b7cf6" alt="HTML5">
+    <img src="https://img.shields.io/badge/CSS3-0B0E1A?style=flat-square&logo=css3&logoColor=8b7cf6" alt="CSS3">
+    <img src="https://img.shields.io/badge/Chrome_MV3-0B0E1A?style=flat-square&logo=googlechrome&logoColor=8b7cf6" alt="Chrome Manifest V3">
+    <img src="https://img.shields.io/badge/ONNX_Runtime_Web-0B0E1A?style=flat-square&logo=onnx&logoColor=8b7cf6" alt="ONNX Runtime Web">
+    <img src="https://img.shields.io/badge/Node_test_runner-0B0E1A?style=flat-square&logo=nodedotjs&logoColor=8b7cf6" alt="Node test runner">
+  </p>
 
-- **Design system**: tokens in `premium.css` (graphite and midnight surfaces, restrained glass, one muted accent taken from the wallpaper).
-- **Clock**: Inter, Oswald or Mono; weight, size, opacity, optional seconds, time-of-day greeting with your name, date and greeting switchable separately. The clock still sits behind the scenery.
-- **Dock**: macOS-style magnification (transform only), auto-hide, bundled local icons for the default apps (Claude, ChatGPT, GitHub, Gmail, Drive, Figma, Slack, LinkedIn, YouTube, Calendar), drag to reorder, keyboard navigation, right-click menu.
-- **Search**: `/g` Google, `/c` Claude, `/ai` ChatGPT, `/gh` GitHub, `/p` Perplexity; URL detection; Alt+↑/↓ switches service; Ctrl+Enter copies the text and opens the AI site for you to paste. Nothing is auto-submitted.
-- **Widgets**: world clocks (Dhaka, Sydney, New York via IANA zones), to-do, Pomodoro, notes, calendar, weather and a rewritten GitHub widget (public graph, recent activity, repo shortcuts, optional signed-in counts, caching and rate-limit handling).
-- **Work and Chill** start as separate environments (wallpaper, dock, widgets, motion, clock). Optional schedule: Work on weekdays 09:00–18:00 (off by default; manual switches win).
-- **Wallpapers**: six original dark scenes plus the upstream four, optional rotation, dim/saturation/contrast, optional pointer parallax. Your own photos and the on-device 3D engine work as before.
-- **Motion**: Off, Subtle (default) or Enhanced; always off under `prefers-reduced-motion`.
-- **Privacy**: no install-time access to all sites; optional permissions asked one at a time; upstream auto-update off. See `docs/PRIVACY.md`.
-- Minimal mode (Alt+M), per-section reset buttons, Backup excludes tokens.
-- **Command palette** (Alt+K, configurable in Settings): apps, saved project links, snippets, commands, developer tools, a calculator and web search with a provider prefix. Loaded only when first opened.
-- **Widget library** (Layout → Widget library): enable or disable any widget per mode, including the new Projects, Work hours, Snippets and prompts, Developer toolbox, Meetings and Focus task widgets. New widgets are off until you add them and their code loads only then.
-- **Focus mode** (off by default; Settings → Modes): a quiet wallpaper, work shortcuts, one task and a timer, with its own layout and an Exit button.
-- **Meetings** (Calendar → Meetings or the Meetings widget): manual meetings converted to Local, Dhaka, Sydney and New York with `Intl`, a countdown and join links. Google Calendar is an opt-in that needs your own OAuth client ID.
-- **GitHub widget**: responsive in 4x2 and 4x4, with optional recent commits, open pull requests, assigned issues (signed in only), favourite repositories and streaks from the real graph.
-- **Brand-colour dock icons** on one consistent tile; dock name labels always draw above the search bar.
-- Details: `docs/FEATURES.md`, `docs/LAYOUT.md`, `docs/FEATURE-MODULES.md`, `docs/TESTING.md`.
+  <p>
+    <a href="#-overview">Overview</a> · <a href="#-highlights">Highlights</a> · <a href="#-preview">Preview</a> · <a href="#-architecture">Architecture</a> · <a href="#-privacy-and-permissions">Privacy</a> · <a href="#-tech-stack">Tech Stack</a> · <a href="#-getting-started">Getting Started</a> · <a href="#-project-structure">Structure</a>
+  </p>
 
-## Install and reload
+  <p><sub>A personal fork by Sajidur Rahman Sajid. Original project by Rahul Codes.</sub></p>
+</div>
 
-1. `chrome://extensions` → turn on **Developer mode** → **Load unpacked** → choose this folder (the one containing `manifest.json`).
-2. After editing files, press **↻** on the extension card, then open a new tab.
-3. To switch back to upstream, remove this extension and load an upstream release.
+<img src="assets/divider.svg" alt="" width="100%">
 
-Docs: `docs/PRIVACY.md`, `docs/PERFORMANCE.md`, `docs/TESTING.md`, `docs/UPSTREAM-MERGE.md`. Tests: `node --test tests/`.
+## ◈ Overview
 
-Credits: BetterTab by Rahul (MIT). App glyphs from Simple Icons (CC0); logos belong to their owners. Built-in new wallpapers are original and generated.
+BetterTab Personal is my daily new tab page. It started as a fork of [BetterTab](https://github.com/rahul-codes-insta/better-tab) by Rahul Codes, a good extension with a depth-aware clock that sits behind the subject of the wallpaper. I kept that engine and rebuilt most of what surrounds it for how I work: a full-stack developer, a few companies, a few time zones, and a lot of tabs.
 
----
+I wanted three things. A page that is calm to look at. Search and shortcuts that never get in the way. And no extension that can read every site I visit just because it replaces the new tab.
 
-# Original BetterTab README
+- **What it is:** a Chrome Manifest V3 extension in plain HTML, CSS and JavaScript. No framework, no build step, no backend.
+- **What changed:** layout, look, search, dock, widgets, wallpapers, a command palette, a Focus mode and a much tighter permission model.
+- **Honest scope:** I load it unpacked on my own machine. It is not on the Chrome Web Store, and it is tuned to my setup (Work and Chill modes, Dhaka, Sydney and New York clocks). Treat it as a starting point you can fork.
 
-<p align="center"><img src="assets/logo.png" width="112" height="112" alt="BetterTab logo"></p>
+<img src="assets/divider.svg" alt="" width="100%">
 
-<h1 align="center">BetterTab</h1>
+## ◈ Highlights
 
-<p align="center"><b>A new tab that feels like a quiet place, not another to-do list.</b></p>
+<table>
+<tr>
+<td width="33%" valign="top"><b>Wide universal search</b><br>One 670px bar for apps and the web. <code>/g</code> Google, <code>/c</code> Claude, <code>/ai</code> ChatGPT, <code>/gh</code> GitHub, <code>/p</code> Perplexity, plus URL detection. Nothing is ever submitted for me.</td>
+<td width="33%" valign="top"><b>Command palette</b><br>Alt+K opens a Raycast-style palette for apps, projects, snippets, settings, modes, developer tools and inline calculations, with favourites and recents.</td>
+<td width="33%" valign="top"><b>Layouts that stay put</b><br>Edit, lock or reset the layout per mode. Positions are saved separately from the rest of the state, so a second tab can no longer put a widget back.</td>
+</tr>
+<tr>
+<td valign="top"><b>Work, Chill and Focus</b><br>Each mode has its own wallpaper, dock, widgets, clock and motion. Focus shows one task and a timer, hides entertainment shortcuts and exits in one click.</td>
+<td valign="top"><b>22 wallpapers</b><br>Dark original scenes at 1080p, 1440p and 4K, with depth cut-outs on several, two optional animated backgrounds and the old mountain photos kept.</td>
+<td valign="top"><b>A dock that behaves</b><br>Brand-coloured icons on one tile style, transform-only magnification, auto-hide, keyboard navigation and labels that never hide behind the search bar.</td>
+</tr>
+<tr>
+<td valign="top"><b>Widget library</b><br>Only the basics load by default. Projects, Work hours, Snippets, Developer toolbox, Meetings and Focus task are switched on when I want them and loaded on first use.</td>
+<td valign="top"><b>GitHub widget</b><br>Real contribution graph and recent public activity without signing in. Optional token for open pull requests and assigned issues, badged as signed-in data.</td>
+<td valign="top"><b>Local by default</b><br>Notes, snippets, projects and hours live in <code>chrome.storage.local</code>. No analytics, no telemetry, no remote code, and updates never replace files by themselves.</td>
+</tr>
+</table>
 
-<p align="center">
-  <a href="https://github.com/rahul-codes-insta/better-tab/releases/latest"><img src="https://img.shields.io/github/v/release/rahul-codes-insta/better-tab?label=release&color=7a86ff" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white" alt="Chrome Manifest V3">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
-  <img src="https://img.shields.io/badge/PRs-welcome-ff7aa8" alt="Pull requests welcome">
-</p>
+<details>
+<summary><b>The extra widgets in detail</b></summary>
 
-<p align="center"><img src="assets/screenshot.jpg" width="820" alt="BetterTab: a large clock sitting behind rolling hills at dusk, with a search bar and a small dock of apps below"></p>
+| Widget | What it does |
+| :--- | :--- |
+| Projects | Name, icon and links per project (GitHub, Figma, staging, production, docs, tasks). Starts with empty examples, so no invented URLs. |
+| Work hours | Per-company and per-project timer and manual entries, daily, weekly and monthly totals against targets I set, editable history and CSV export. |
+| Snippets and prompts | Terminal commands, SQL, code and prompts with tags, favourites, search, one-click copy and JSON import and export. Warns before saving anything that looks like a secret. |
+| Developer toolbox | JSON formatter, UUID, Base64, URL encode, Unix time, HEX/RGB/HSL, text case and a line diff. Everything runs locally. |
+| Meetings | Upcoming meetings with a countdown, shown in local, Dhaka, Sydney and New York time. |
 
-<p align="center">
-  <a href="https://github.com/rahul-codes-insta/better-tab/releases/latest/download/BetterTab.zip"><img src="https://img.shields.io/badge/Download-BetterTab-7a86ff?style=for-the-badge&logo=googlechrome&logoColor=white" height="44" alt="Download BetterTab"></a>
-</p>
+</details>
 
-<p align="center"><b>Set up in about a minute:</b></p>
+<img src="assets/divider.svg" alt="" width="100%">
 
-<p align="center">
-  1. Unzip the download and keep the <code>BetterTab</code> folder somewhere it can stay<br>
-  2. Open <code>chrome://extensions</code> and turn on <b>Developer mode</b> (top right)<br>
-  3. Click <b>Load unpacked</b> and choose the <code>BetterTab</code> folder that has <code>manifest.json</code> directly inside it<br>
-  4. Open a new tab and choose <b>Keep it</b> if Chrome asks
-</p>
+## ◈ Preview
 
-<p align="center"><sub>Full steps, other browsers and updating: <a href="#install-in-chrome">Install in Chrome</a> · "Manifest file is missing"? See <a href="#troubleshooting">Troubleshooting</a></sub></p>
+<div align="center">
+<img src="docs/screenshots/preview-1920.png" alt="BetterTab Personal in Work mode at 1920 by 1080" width="100%">
+</div>
 
----
+Captured from the real unpacked extension in headless Chrome at 1920×1080 on a fresh profile. Before and after shots, the settings panel and the ultrawide layout are in [`docs/screenshots/`](docs/screenshots/).
 
-## Why BetterTab
+<img src="assets/divider.svg" alt="" width="100%">
 
-You open a new tab dozens of times a day. Most of the time it's for a split second, on the way to somewhere else. But that split second sets the mood. A wall of tiles, news headlines and notification counts makes you feel busy before you've even started. A blank white page feels like nothing at all.
+## ◈ Architecture
 
-BetterTab tries to make that moment feel calm. It's built like the home screen of a good TV: a beautiful picture, a big clock tucked *behind* the landscape so it feels part of the scene, and only the few things you actually reach for, waiting quietly at the bottom. Nothing blinks, nothing asks for your attention, nothing tries to sell you anything.
+Plain ES modules loaded by one page. A small `js/store.js` wraps `chrome.storage.local`, and everything optional is imported only when it is first needed.
 
-A few ideas guide every decision:
-
-- **Calm first.** The page should feel like looking out of a window, not at a dashboard. Everything that isn't the picture and the time stays small, soft and out of the way until you need it.
-- **Yours, not ours.** Your apps, your wallpapers, your layout. Chill and Work modes let the same browser feel different at 11 pm on a Sunday and 10 am on a Monday.
-- **Private by default.** There's no account, no server and no tracking. Your settings, notes and watch history live in your browser and never leave it. Even the 3D wallpaper engine runs entirely on your own computer.
-- **Fast and light.** It's plain HTML, CSS and JavaScript with no framework and no build step, so a new tab opens instantly.
-
-## Features
-
-**The home screen**
-- A large clock that sits behind hills, trees and mountains, with a date above it
-- Four built-in wallpapers (Dusk, Glen, Mist and Mountains), each with its own clock position and fade
-- Clock colours picked from your wallpaper, plus Default, Dark and a colour picker of your own
-- Clock size, weight, fade and position, wallpaper blur, small clock in the top bar, 12/24-hour time
-- Text turns dark automatically on light wallpapers so it stays readable
-- Night mode that dims everything for late evenings
-
-**3D Wallpaper Engine**
-- Turn any photo into a wallpaper with the clock behind the subject
-- Uses an on-device depth model (an optional ~27 MB download); your photo never leaves your computer
-- Fine-tune the depth, edge softness and clock height, or paint the cut-out by hand
-
-**Apps and search**
-- A dock of your own apps: paste a link and the name and icon are found for you
-- Bar or Drawer style, drag to reorder, keyboard navigation
-- One search box for your apps and the web, with Google, Claude, ChatGPT, Perplexity and more
-- Start typing anywhere on the page to search
-
-**Modes**
-- Chill and Work (and more), each with its own apps, wallpaper and clock
-- Optional fully separate setups per mode
-
-**Widgets**
-- To-do, Notes, Sticky note, Pomodoro, World clock, Weather, Calendar, Events, App folder
-- Gmail accounts: every Gmail account signed in on your browser, one click to each inbox
-- App folders that grow with your apps, or stay a compact square with the rest one click away
-- GitHub contributions, GitLab, Jira and Pinterest
-- Snap to a grid or move freely; several sizes; each has its own small settings menu
-
-**Notes**
-- A built-in notes app that opens over the page, with starred notes pinned to the top
-
-**Keep watching**
-- Pick up where you left off on Prime Video, Netflix and JioHotstar
-- Only what you watch in this browser, saved only on this computer
-
-## Install in Chrome
-
-BetterTab isn't on the Chrome Web Store yet, so you load it yourself. It takes about a minute.
-
-1. **Download it.** Click **[Download BetterTab](https://github.com/rahul-codes-insta/better-tab/releases/latest/download/BetterTab.zip)**, or get `BetterTab.zip` from the [latest release](https://github.com/rahul-codes-insta/better-tab/releases/latest).
-2. **Unzip it** somewhere it can stay, for example your Documents folder. You get a folder called `BetterTab`. Chrome loads the extension from this folder, so don't delete or move it afterwards.
-3. **Open the extensions page.** Type `chrome://extensions` in the address bar and press Enter.
-4. **Turn on Developer mode** with the switch in the top-right corner.
-5. **Click "Load unpacked"** (top left) and choose the folder that has **`manifest.json` directly inside it** (next to the `assets`, `js` and `vendor` folders).
-   - Unzipping can make a folder inside a folder, like `BetterTab\BetterTab`. Open them until you see `manifest.json`, and choose **that** folder.
-   - Don't choose a folder *inside* it, like `js` or `assets`. Don't choose the outer folder either if `manifest.json` isn't directly in it.
-6. **Open a new tab.** If Chrome asks whether to keep the changed new tab page, choose **Keep it**.
-
-That's it. The BetterTab icon now appears in your extensions list.
-
-> **Works in other Chromium browsers too.** Edge (`edge://extensions`), Brave (`brave://extensions`), Arc, Opera and Vivaldi all support "Load unpacked" in the same way.
-
-### Troubleshooting
-
-**"Manifest file is missing or unreadable"** means the folder you chose doesn't have `manifest.json` directly inside it. Look at the path in the error:
-
-- It ends in `\js`, `\assets` or `\vendor` (or `/js`…): you went one folder too deep. Choose the folder **above** it.
-- It ends in `BetterTab` but that folder only contains another `BetterTab` folder: choose the **inner** `BetterTab`.
-
-Then click **Load unpacked** again and pick the folder where you can see `manifest.json`. The download location doesn't matter (Downloads, Documents, a download manager's folder), as long as you don't move or delete the folder afterwards.
-
-**BetterTab disappeared, or shows an error after a while:** the folder was moved, renamed or deleted (some download managers clean up their folders). Unzip BetterTab somewhere it can stay, such as Documents, and load it again.
-
-### Updating
-
-BetterTab tells you when a new release is out: a small notice appears in the corner of the new tab.
-
-**One click:** press **Update now**. The first time, your browser asks you to pick your `BetterTab` folder and allow BetterTab to edit it (it remembers the folder after that). BetterTab then downloads the release from GitHub, puts the new files in that folder and restarts itself. You can also start it from **Settings → About → Update now**.
-
-**By hand:** download the new release, unzip it over the old folder, then press the **↻ reload** button on BetterTab's card in `chrome://extensions`.
-
-Either way your settings, notes and wallpapers are kept, because they live in the browser, not in the folder.
-
-If you cloned the repository instead, just `git pull` and press reload.
-
-### Uninstalling
-
-Click **Remove** on BetterTab's card in `chrome://extensions`. This also deletes everything BetterTab saved in your browser. If you want to keep your apps, modes and settings, use **Settings → Backup → Export** first (wallpapers you made aren't included in the backup).
-
-## Getting started
-
-- **Add an app:** press **+** in the dock and paste a link. The name and icon fill in by themselves.
-- **Edit an app:** right-click it to rename, change its icon, move it to another mode or remove it. Drag to reorder.
-- **Switch modes:** use the Chill / Work pills in the top-left corner.
-- **Add a widget:** press **+**, open the Widgets tab and pick one. Right-click a widget, or use its gear, for its settings.
-- **Change the wallpaper:** open **Settings → Wallpaper**.
-- **Change the clock:** open **Settings → Clock** for its position, size and 12/24-hour time. Turn on **Advanced settings** for colour, fade, weight and more.
-- **Make your own 3D wallpaper:** **Settings → Wallpaper → 3D Wallpaper Engine → Download**, then **Open**.
-
-### Keyboard shortcuts
-
-| Key | What it does |
-| --- | --- |
-| `/` or just start typing | Search |
-| `Enter` | Open the top match |
-| `Shift` + `Enter` | Search the web |
-| `←` `→` | Move between apps in the dock |
-| `↑` | Open the app drawer (Drawer style) |
-| `Esc` | Close the drawer, a menu or Notes |
-| `⌘/Ctrl` + `N` | New note (in Notes) |
-| `⌘/Ctrl` + `D` | Star the note (in Notes) |
-
-## Privacy
-
-BetterTab has no backend. It doesn't collect analytics, doesn't use cookies and doesn't send your data anywhere.
-
-- **Settings, apps, notes, widgets and wallpapers** are stored in your browser (`chrome.storage` and IndexedDB).
-- **Keep watching** reads only the title, episode, poster and progress from the video player on Prime Video, Netflix and JioHotstar, and saves them on this computer. Turning it off deletes what was saved.
-- **Gmail accounts** reads Gmail's own inbox feed (`mail.google.com/mail/u/0/feed/atom`, `/u/1`, …) with your browser's existing Gmail sign-in, to learn which email is at each number. Nothing else is used, and the list is kept on this computer and left out of backups.
-- **Update check:** once a day BetterTab asks GitHub (`api.github.com`) for the latest release, to tell you when a new version is out. It sends nothing about you, and you can turn it off in **Settings → About**.
-- **Network requests** are made only for what you use: app icons (from the sites themselves, the App Store, or Brandfetch if you add a key), weather from [Open-Meteo](https://open-meteo.com/), the depth model from Hugging Face when you choose to download it, and the services you connect in widgets (Google Calendar, GitHub, GitLab, Jira, Pinterest). Tokens for those stay on this computer and are left out of backups.
-
-### Why it asks for these permissions
-
-| Permission | Why |
-| --- | --- |
-| `storage`, `unlimitedStorage` | Save your settings, notes and wallpapers locally |
-| `favicon` | Show site icons for your apps |
-| `geolocation` | Local weather, only if you allow it (you can type a city instead) |
-| `identity` | Sign in to Pinterest for the Pinterest widget |
-| Access to all sites | Find app icons from any site you add, and read watch progress on streaming sites |
-
-## Project structure
-
-```
-better-tab/
-├── manifest.json        Chrome extension manifest (MV3)
-├── newtab.html          The new tab page
-├── styles.css           All styles for the new tab
-├── engine.html/.css     The 3D Wallpaper Engine page
-├── js/
-│   ├── app.js           Boot, settings, dock, wallpapers, clock, modes
-│   ├── widgets*.js      The widget layer and every widget type
-│   ├── notes.js         The Notes app
-│   ├── search.js        Search bar and engines
-│   ├── engine.js        3D Wallpaper Engine (depth model + cut-out)
-│   ├── palette.js       Clock colours picked from a picture
-│   ├── watch-*.js       Keep watching content scripts
-│   └── ...              Storage, weather, motion, dialogs and helpers
-├── assets/              Icons, fonts and built-in wallpapers
-└── vendor/ort/          ONNX Runtime Web (runs the depth model)
+```mermaid
+flowchart TD
+  H["newtab.html<br/>styles.css + premium.css"] --> A["app.js<br/>state, modes, settings"]
+  A --> S["store.js<br/>chrome.storage.local"]
+  A --> L["layout.js<br/>per-mode widget positions"]
+  A --> W["widgets.js, widgets-more.js<br/>core widgets"]
+  A -.->|"first use only"| P["palette.js"]
+  A -.->|"first use only"| X["toolbox, snippets, hours,<br/>projects, focus"]
+  A --> D["wallpaper engine<br/>engine.js, ONNX depth"]
+  B["background.js<br/>optional site scripts"] --> M["perms.js<br/>optional permissions"]
 ```
 
-There's no build step. Edit a file, press **↻ reload** on the extension card, and open a new tab.
+- **Layout is its own store.** Widget positions are saved per mode under a separate key, as fractions of the viewport. A resize only computes a view and never writes back, and two tabs merge by widget id. The cause of the old "widget jumps back" bug is written up in [`docs/LAYOUT.md`](docs/LAYOUT.md).
+- **Modes are independent.** Work, Chill and the optional Focus each keep their own wallpaper, dock, widgets, clock and motion settings.
+- **Depth wallpapers still work.** The ONNX depth model runs in the extension's own page, and the clock is drawn between the background and the cut-out foreground.
 
-## Contributing
+<img src="assets/divider.svg" alt="" width="100%">
 
-BetterTab is open source, and contributions of every size are welcome: a bug report, a typo fix, a new widget, a wallpaper, or a whole new idea.
+## ◈ Privacy and permissions
 
-1. **Fork** this repository and clone your fork.
-2. **Load it in Chrome** with *Load unpacked* (see [Install](#install-in-chrome)).
-3. **Create a branch:** `git checkout -b my-change`
-4. **Make your change**, then reload the extension and check it in a new tab.
-5. **Open a pull request** describing what you changed and why. Screenshots or a short clip help a lot for anything visual.
+The upstream extension asked for access to every site at install. This fork does not.
 
-A few things that keep the project feeling like itself:
+| | Upstream | This fork |
+| :--- | :--- | :--- |
+| Install-time site access | All sites | `github.com` and `api.github.com` only |
+| Streaming-site scripts | Declared at install | Registered only after I allow each site |
+| Geolocation, sign-in, request rules | Required | Optional, asked for when I use the feature |
+| Self-update | Can replace its own files | Off. Merging upstream is a manual git step |
+| Extra Content Security Policy | Basic | `object-src 'none'`, `base-uri 'none'`, `frame-ancestors 'none'` |
 
-- **Keep it calm.** New things should be quiet by default and stay out of the way until needed.
-- **Keep it private.** No tracking, no accounts, no sending data to servers unless the user connects a service themselves.
-- **Keep it light.** Plain JavaScript modules, no frameworks, no build tools.
-- **Respect reduced motion.** Animations should be skipped when the system asks for less motion.
+Every outside request, what it sends and whether it is on by default is listed in [`docs/PRIVACY.md`](docs/PRIVACY.md). Chrome's own "Customize Chrome" footer on the new tab is Chrome's, not mine, and [`docs/CHROME-FOOTER.md`](docs/CHROME-FOOTER.md) explains how to hide it.
 
-Not sure where to start? Open an [issue](https://github.com/rahul-codes-insta/better-tab/issues) to report a bug, suggest a feature, or ask a question.
+<img src="assets/divider.svg" alt="" width="100%">
 
-## Roadmap
+## ◈ Tech Stack
 
-- Publish on the Chrome Web Store
-- More built-in wallpapers
-- Firefox support
-- Sync settings across your computers (optional)
+| Layer | Technologies | Purpose |
+|---|---|---|
+| Platform | Chrome Manifest V3 | New tab override, service worker, optional permissions |
+| Language | JavaScript (ES modules), HTML, CSS | No framework and no build step |
+| Design | CSS custom properties in `premium.css` | One token set for glass, spacing, accent and motion |
+| Storage | `chrome.storage.local`, IndexedDB | Settings and layouts, and large wallpaper and depth data |
+| Depth effect | ONNX Runtime Web (WASM) | On-device depth maps for the clock-behind-subject look |
+| Wallpapers | Procedural Canvas renders to WebP | Original scenes at 1080p, 1440p and 4K |
+| Data | GitHub REST and GraphQL, Open-Meteo | Contributions and activity, weather |
+| Testing | Node's built-in test runner, headless Chrome with CDP | Pure logic tests, plus real extension loads |
 
-Have an idea? [Open an issue](https://github.com/rahul-codes-insta/better-tab/issues/new).
+<img src="assets/divider.svg" alt="" width="100%">
 
-## Acknowledgements
+## ◈ Getting Started
 
-- [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT) runs the depth model in the browser
-- [Depth Anything V2 Small](https://huggingface.co/onnx-community/depth-anything-v2-small) (Apache-2.0) powers the 3D Wallpaper Engine
-- [Open-Meteo](https://open-meteo.com/) for free weather data
-- [Oswald](https://fonts.google.com/specimen/Oswald) and [Inter](https://rsms.me/inter/) fonts (SIL Open Font License)
+### Load it in Chrome
 
-## License
+1. Clone the repo.
 
-BetterTab is released under the [MIT License](LICENSE). You're free to use, change and share it.
+```bash
+git clone https://github.com/Saji-d/bettertab-personal.git
+cd bettertab-personal
+```
 
-<p align="center">Made with care by <a href="https://github.com/rahul-codes-insta">Rahul</a>. If BetterTab makes your new tab a little nicer, a ⭐ on GitHub means a lot.</p>
+2. Open `chrome://extensions` and turn on **Developer mode**.
+3. Click **Load unpacked** and choose the folder that contains `manifest.json`.
+4. Open a new tab.
+
+After pulling changes, press **↻** on the extension card and open a new tab. If you already run another BetterTab, remove or disable it first, because two extensions cannot both own the new tab.
+
+### Run the tests
+
+```bash
+node --test tests/    # 79 tests, no install step
+```
+
+They cover search parsing, the GitHub data layer, widget layout maths, the work-hours and snippet logic, the wallpaper catalog and the updater safety rules. Real extension loads, drag persistence across reloads and a second tab were checked with headless Chrome. What I could not check is written down in [`docs/TESTING.md`](docs/TESTING.md), including signed-in GitHub data and Google Calendar import, which needs your own OAuth client ID.
+
+### Take upstream changes
+
+```bash
+git remote add upstream https://github.com/rahul-codes-insta/better-tab
+git fetch upstream
+git merge upstream/main
+```
+
+The conflict hot spots and the checks to run afterwards are in [`docs/UPSTREAM-MERGE.md`](docs/UPSTREAM-MERGE.md).
+
+<img src="assets/divider.svg" alt="" width="100%">
+
+## ◈ Project Structure
+
+<details>
+<summary>Open the folder map</summary>
+
+```text
+manifest.json            # MV3 manifest, narrow permissions, strict CSP
+newtab.html              # the new tab page
+styles.css               # original upstream styles
+premium.css              # design tokens and the personal look on top
+css/features.css         # styles for the lazy-loaded feature panels
+js/
+├── app.js               # state, modes, settings, boot
+├── layout.js            # per-mode widget layout, edit and lock
+├── widgets*.js          # clock, to-do, notes, calendar, GitHub, weather
+├── palette.js           # Alt+K command palette
+├── search*.js           # search UI and the pure parsing rules
+├── toolbox.js, snippets.js, hours.js, projects.js, focus.js   # optional, loaded on demand
+├── wallpapers-catalog.js, anim-bg.js, engine.js               # wallpapers and depth
+└── perms.js, background.js                                    # optional permissions
+assets/apps/             # bundled app icons (Simple Icons, CC0, in brand colours)
+assets/walls/            # original wallpapers, three sizes each
+tools/walls/             # the generator that renders them
+tests/                   # node --test suites
+docs/                    # layout, privacy, performance, testing, wallpapers, features
+```
+
+</details>
+
+<img src="assets/divider.svg" alt="" width="100%">
+
+## ◈ Credits and Author
+
+BetterTab is by [Rahul Codes](https://github.com/rahul-codes-insta/better-tab) and is MIT licensed, so this fork keeps that licence and the original notice. The original README is kept in [`docs/UPSTREAM-README.md`](docs/UPSTREAM-README.md). App glyphs come from [Simple Icons](https://simpleicons.org) (CC0), and each logo belongs to its owner. The new wallpapers are original and generated by the scripts in `tools/walls`, with sources noted in [`docs/WALLPAPERS.md`](docs/WALLPAPERS.md).
+
+**Sajidur Rahman Sajid**: Full-Stack Developer and AI engineer from Dhaka.<br>
+BSc in CSE at American International University-Bangladesh (AIUB).
+
+<p>
+  <a href="https://www.sajidur.me"><img src="https://img.shields.io/badge/Portfolio-0B0E1A?style=flat-square&logo=googlechrome&logoColor=9B8CFA" alt="Portfolio"></a>
+  <a href="https://www.linkedin.com/in/sajidur-rahman-sajid/"><img src="https://img.shields.io/badge/LinkedIn-0B0E1A?style=flat-square&logo=linkedin&logoColor=8B7CF6" alt="LinkedIn"></a>
+  <a href="https://github.com/Saji-d"><img src="https://img.shields.io/badge/GitHub-0B0E1A?style=flat-square&logo=github&logoColor=EEF0FA" alt="GitHub"></a>
+  <a href="mailto:sajid.stem@gmail.com"><img src="https://img.shields.io/badge/Email-0B0E1A?style=flat-square&logo=gmail&logoColor=9B8CFA" alt="Email"></a>
+</p>
+
+<sub>Released under the MIT licence, the same as the project it is forked from.</sub>
