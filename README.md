@@ -78,10 +78,10 @@ I wanted three things. A page that is calm to look at. Search and shortcuts that
 ## ◈ Preview
 
 <div align="center">
-<img src="docs/screenshots/preview-1920.png" alt="BetterTab Personal in Work mode at 1920 by 1080" width="100%">
+<img src="docs/screenshots/preview.png" alt="BetterTab Personal in Work mode in Chrome" width="100%">
 </div>
 
-Captured from the real unpacked extension in headless Chrome at 1920×1080 on a fresh profile. Before and after shots, the settings panel and the ultrawide layout are in [`docs/screenshots/`](docs/screenshots/).
+Work mode in my own Chrome with my real widgets and GitHub contributions. Before and after shots, the settings panel and the ultrawide layout are in [`docs/screenshots/`](docs/screenshots/).
 
 <img src="assets/divider.svg" alt="" width="100%">
 
