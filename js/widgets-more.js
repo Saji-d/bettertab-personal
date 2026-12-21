@@ -773,12 +773,13 @@ export const extraWidgets = {
       }
       function paint() {
         $('.gh-total').textContent = graph.total.toLocaleString();
-        $('.gh-streak b').textContent = streakOf(graph.days);
+        $('.gh-streak b').textContent = streakOf(graph.days, Date.now(), graph.offset);
         // Say which data this is: the public page, or counts from your own signed-in account.
         src.hidden = false;
-        src.textContent = signedIn ? 'Signed in' : 'Public';
-        src.title = signedIn ? 'Counts from your own GitHub account, including private contributions you chose to count' : 'Public data only: private contributions are not included';
-        $('.gh-sub').title = signedIn ? 'Contributions in the last year' : 'Public contributions in the last year';
+        const all = graph.source === 'all-branches';
+        src.textContent = all ? 'All branches' : signedIn ? 'Signed in' : 'Public';
+        src.title = all ? `Unique commits on every branch, plus pull requests, issues and reviews. GitHub’s own graph shows ${graph.github.toLocaleString()}` : signedIn ? 'Counts from your own GitHub account, including private contributions you chose to count' : 'Public data only: private contributions are not included';
+        $('.gh-sub').title = all ? 'All-branch contributions in the last year' : signedIn ? 'Contributions in the last year' : 'Public contributions in the last year';
         $('.gh-sub').textContent = w.size === '4x2' ? 'contributions' : 'contributions this year';
         upd.textContent = graph.at ? `Updated ${new Date(graph.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${graph.offline ? ' · offline' : ''}` : '';
         if (graph.user) { who = graph.user; paintUser(); }
@@ -878,11 +879,11 @@ export const extraWidgets = {
           ]) {
             if (!enabled) continue;
             let data = { error: 'Connect GitHub with a token to show this section.' };
-            if (token && graph?.source === 'signed-in') {
+            if (token && graph && (signedIn || graph.source === 'signed-in')) {
               try { data = await signedActivity(token, graph.user, key, { force }); }
               catch (e) { data = { error: scrub(e.message) }; }
             }
-            if (!gone) section(title, data, !!token && graph?.source === 'signed-in');
+            if (!gone) section(title, data, !!token && (signedIn || graph?.source === 'signed-in'));
           }
         } finally { refreshBtn.classList.remove('spin'); }
       }

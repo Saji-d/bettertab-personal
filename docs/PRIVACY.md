@@ -24,6 +24,7 @@ Kept as required: `storage`, `unlimitedStorage` (wallpapers and depth results ar
 |---|---|---|---|
 | Weather | `api.open-meteo.com`, `geocoding-api.open-meteo.com` | coordinates or the city you typed | off |
 | GitHub widget | `github.com/users/<name>/contributions`, `api.github.com/users/<name>/events/public` | the username you entered | only after you add the widget and a username |
+| GitHub all-branch counts | `raw.githubusercontent.com/<name>/<name>/main/assets/stats.json` | the username | only with the GitHub widget; used when that profile publishes the file |
 | GitHub signed-in counts and work items | `api.github.com/graphql`, `api.github.com/search/issues` | your token in an `Authorization` header, and the signed-in username in an issue or PR search | off |
 | Optional Google Calendar | Google sign-in through `chrome.identity`; `www.googleapis.com/calendar/v3/calendars/primary/events` | the OAuth access token in an `Authorization` header and a time filter | off; requires your own client ID and an explicit request |
 | Update notice | `api.github.com/repos/rahul-codes-insta/better-tab/releases/latest` | nothing about you | **off** |
