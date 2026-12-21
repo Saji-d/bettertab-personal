@@ -4,6 +4,8 @@
 //   public events   api.github.com/users/<name>/events/public   recent public activity; no sign-in,
 //                   60 requests an hour per network address, so everything here is cached
 //   signed-in       api.github.com/graphql   exact counts for the token's own account (optional)
+//   all branches    raw.githubusercontent.com/<name>/<name>/main/assets/stats.json   the dataset a
+//                   profile publishes for itself; used instead of the two graphs above when it exists
 //
 // The token (optional) is kept in browser storage under "ghauth:token", which backups leave out. It is only
 // ever sent to api.github.com, in an Authorization header: never in a URL, a log line or the page.
@@ -103,10 +105,31 @@ export async function setToken(t) {
 }
 export const clearToken = () => { clearSignedCache(); return store.remove(TOKEN_KEY); };
 
+/* ---------- all-branch dataset (published by the profile repository) ---------- */
+/** stats.json → widget graph, or null if it isn't one. Counts are shown as published, never recomputed. */
+export function fromStats(json, user) {
+  if (json?.version !== 1 || String(json.login).toLowerCase() !== String(user).toLowerCase() || !Array.isArray(json.days)) return null;
+  const days = daysFromCalendar({ weeks: [{ contributionDays: json.days.map((d) => ({ date: d.date, contributionCount: d.total })) }] });
+  if (!days.length) return null;
+  return { user: json.login, days, total: json.totals?.total | 0, source: 'all-branches', offset: json.utcOffsetMinutes | 0, github: json.github?.contributions | 0 };
+}
+async function publishedGraph(user) {
+  if (!validUser(user)) return null;
+  try {
+    const name = encodeURIComponent(user);
+    const r = await fetch(`https://raw.githubusercontent.com/${name}/${name}/main/assets/stats.json`, { credentials: 'omit', referrerPolicy: 'no-referrer' });
+    return r.ok ? fromStats(await r.json(), user) : null;
+  } catch { return null; }
+}
+
 /* ---------- public graph (no sign-in) ---------- */
 export async function publicGraph(user, { force = false } = {}) {
   const hit = readCache('graph', user);
   if (!force && fresh(hit, GRAPH_TTL)) return hit;
+  const published = await publishedGraph(user);
+  if (published) return writeCache('graph', user, published);
+  // a failed refresh must not swap all-branch counts for GitHub's smaller-scope ones
+  if (hit?.source === 'all-branches') return { ...hit, offline: true };
   let r;
   try { r = await fetch(`https://github.com/users/${encodeURIComponent(user)}/contributions`, { credentials: 'omit', referrerPolicy: 'no-referrer' }); }
   catch { if (hit) return { ...hit, offline: true }; throw new GitHubError('Couldn’t reach GitHub. You may be offline.', { kind: 'offline' }); }
@@ -133,77 +156,6 @@ export function daysFromCalendar(cal) {
   return flat.map((d) => ({ date: d.date, count: d.contributionCount | 0, level: levelFor(d.contributionCount | 0, max) })).sort((a, b) => (a.date < b.date ? -1 : 1));
 }
 let signedGraph;
-const BRANCH_TTL = 6 * 60 * 60 * 1000;
-let branchRun;
-
-/** Saved branch-only counts for this account; recounted in the background when old. */
-function branchCounts(token, login, since) {
-  const hit = readCache('branches', login);
-  if (!fresh(hit, BRANCH_TTL) && !branchRun) {
-    const ask = async (query, variables) => {
-      const r = await api('/graphql', { token, method: 'POST', body: JSON.stringify({ query, variables }) });
-      if (!r?.data) throw new GitHubError('GitHub didn’t return branch data.');
-      return r.data;
-    };
-    branchRun = branchOnlyCommits(ask, since)
-      .then((m) => writeCache('branches', login, { days: [...m] }))
-      .catch(() => null) // GitHub's own graph is still right without them
-      .finally(() => { branchRun = null; });
-  }
-  return { saved: hit && new Map(hit.days), pending: branchRun };
-}
-
-/**
- * GitHub's calendar skips commits that are only on a branch. This counts them: day → number.
- * A commit copied between repositories or rebased counts once; a branch already merged by PR
- * (squash included) is skipped, because the calendar has it. Newest 100 branches per repository.
- */
-export async function branchOnlyCommits(ask, since) {
-  const id = (await ask('{viewer{id}}')).viewer.id;
-  const PAGE = 'pageInfo{hasNextPage endCursor} nodes{authoredDate messageHeadline}';
-  const onDefault = new Set(), onBranch = new Map();
-  const seen = new Set();
-  // a page with nothing new means the rest of this branch is history already read
-  const walk = async (commit, repoId, keep) => {
-    let history = commit?.history;
-    while (history) {
-      let news = false;
-      for (const c of history.nodes) {
-        const key = `${c.authoredDate}|${c.messageHeadline}`;
-        news ||= !seen.has(`${repoId}|${key}`);
-        seen.add(`${repoId}|${key}`);
-        keep(key, c.authoredDate.slice(0, 10));
-      }
-      if (!news || !history.pageInfo.hasNextPage) break;
-      const d = await ask(`query($repo:ID!,$oid:GitObjectID!,$id:ID!,$since:GitTimestamp!,$after:String!){node(id:$repo){... on Repository{object(oid:$oid){... on Commit{history(first:100,after:$after,since:$since,author:{id:$id}){${PAGE}}}}}}}`,
-        { repo: repoId, oid: commit.oid, id, since, after: history.pageInfo.endCursor });
-      history = d.node?.object?.history;
-    }
-  };
-  const ids = [];
-  let after = null;
-  do {
-    const { viewer } = await ask('query($after:String){viewer{repositories(first:100,after:$after,affiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER],ownerAffiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER],orderBy:{field:PUSHED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{id pushedAt}}}}', { after });
-    const { nodes, pageInfo } = viewer.repositories;
-    const recent = nodes.filter((r) => r?.pushedAt >= since);
-    ids.push(...recent.map((r) => r.id));
-    after = pageInfo.hasNextPage && recent.length === nodes.length ? pageInfo.endCursor : null;
-  } while (after);
-  const readRepo = async (repoId) => {
-    const { node: repo } = await ask(`query($repo:ID!,$id:ID!,$since:GitTimestamp!){node(id:$repo){... on Repository{defaultBranchRef{name} refs(refPrefix:"refs/heads/",first:100){nodes{name associatedPullRequests(first:5,states:MERGED){nodes{headRefOid}}
-      target{... on Commit{oid history(first:100,since:$since,author:{id:$id}){${PAGE}}}}}}}}}`, { repo: repoId, id, since });
-    const isDefault = (ref) => ref.name === repo.defaultBranchRef?.name;
-    for (const ref of [...(repo?.refs?.nodes ?? [])].sort((a, z) => isDefault(z) - isDefault(a))) {
-      if (isDefault(ref)) await walk(ref.target, repoId, (key) => onDefault.add(key));
-      else if (!ref.associatedPullRequests.nodes.some((p) => p.headRefOid === ref.target?.oid)) await walk(ref.target, repoId, (key, day) => onBranch.set(key, day));
-    }
-  };
-  for (let i = 0; i < ids.length; i += 6) await Promise.all(ids.slice(i, i + 6).map(readRepo));
-  const perDay = new Map();
-  for (const [key, day] of onBranch) if (!onDefault.has(key)) perDay.set(day, (perDay.get(day) || 0) + 1);
-  return perDay;
-}
-
 export async function signedInGraph(token, { force = false } = {}) {
   const hit = signedGraph?.token === token ? signedGraph.result : null;
   if (!force && fresh(hit, GRAPH_TTL)) return hit;
@@ -213,17 +165,8 @@ export async function signedInGraph(token, { force = false } = {}) {
     const v = j?.data?.viewer;
     if (!v) throw new GitHubError('GitHub didn’t return contribution data for that token.');
     const cal = v.contributionsCollection.contributionCalendar;
-    const flat = (cal?.weeks || []).flatMap((w) => w.contributionDays || []);
-    let { saved, pending } = branchCounts(token, v.login, `${flat[0]?.date}T00:00:00Z`);
-    // first time only: nothing saved yet, so wait for the count
-    if (!saved && pending) saved = new Map((await pending)?.days);
-    let added = 0;
-    for (const d of flat) {
-      const n = saved?.get(d.date) || 0;
-      d.contributionCount += n;
-      added += n;
-    }
-    const result = { user: v.login, days: daysFromCalendar(cal), total: (cal.totalContributions | 0) + added, source: 'signed-in', at: Date.now() };
+    const published = await publishedGraph(v.login);
+    const result = published ? { ...published, at: Date.now() } : { user: v.login, days: daysFromCalendar(cal), total: cal.totalContributions | 0, source: 'signed-in', at: Date.now() };
     signedGraph = { token, result };
     return result;
   } catch (e) { if (hit && e.kind !== 'auth') return { ...hit, offline: e.kind === 'offline', error: e.message }; throw e; }
@@ -296,7 +239,7 @@ function clearSignedCache() {
   signedToken = '';
   signedGraph = undefined;
   signedSections.clear();
-  try { localStorage.removeItem('ghc:graph:@viewer'); for (const k of Object.keys(localStorage)) if (k.startsWith('ghc:branches:')) localStorage.removeItem(k); } catch { /* preview or unavailable storage */ }
+  try { localStorage.removeItem('ghc:graph:@viewer'); } catch { /* preview or unavailable storage */ }
 }
 
 export async function signedActivity(token, user, kind, { force = false } = {}) {
@@ -327,7 +270,8 @@ export async function signedActivity(token, user, kind, { force = false } = {}) 
 }
 
 /* ---------- small helpers for drawing ---------- */
-export function streakOf(days, now = Date.now()) {
+export function streakOf(days, now = Date.now(), offsetMinutes = 0) {
+  now += offsetMinutes * 60000; // "today" in the zone the days were counted in
   let i = days.length - 1;
   if (i < 0) return 0;
   const today = Math.floor(now / 86400000) * 86400000;
