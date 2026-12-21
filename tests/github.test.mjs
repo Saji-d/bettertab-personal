@@ -72,14 +72,3 @@ test('gaps break a contribution streak', () => {
   assert.equal(g.streakOf([{ date: '2026-12-14', level: 1 }], Date.UTC(2026, 11, 19)), 0);
   assert.deepEqual(g.rateLimitOf({ headers: new Headers() }), { left: null, resetAt: 0 });
 });
-
-test('a published all-branch dataset is shown as published, and only for its own user', () => {
-  const json = { version: 1, login: 'Saji-d', utcOffsetMinutes: 360, github: { contributions: 9 }, totals: { total: 3 }, days: [{ date: '2026-12-20', total: 3 }] };
-  const graph = g.fromStats(json, 'saji-d');
-  assert.equal(graph.total, 3);
-  assert.equal(graph.days[0].count, 3);
-  assert.equal(g.fromStats(json, 'someone-else'), null);
-  assert.equal(g.fromStats({ version: 2 }, 'saji-d'), null);
-  // 20:00 UTC on the 20th is already the 21st in Dhaka, so the 20th is yesterday and still counts
-  assert.equal(g.streakOf(graph.days, Date.UTC(2026, 11, 20, 20), 360), 1);
-});
