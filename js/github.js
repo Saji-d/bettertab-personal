@@ -4,7 +4,7 @@
 //   public events   api.github.com/users/<name>/events/public   recent public activity; no sign-in,
 //                   60 requests an hour per network address, so everything here is cached
 //   signed-in       api.github.com/graphql   exact counts for the token's own account (optional)
-//   all branches    raw.githubusercontent.com/<name>/<name>/main/assets/stats.json   the dataset a
+//   profile         raw.githubusercontent.com/<name>/<name>/main/assets/stats.json   the dataset a
 //                   profile publishes for itself; used instead of the two graphs above when it exists
 //
 // The token (optional) is kept in browser storage under "ghauth:token", which backups leave out. It is only
@@ -105,7 +105,7 @@ export async function setToken(t) {
 }
 export const clearToken = () => { clearSignedCache(); return store.remove(TOKEN_KEY); };
 
-/* ---------- all-branch dataset (published by the profile repository) ---------- */
+/* ---------- profile dataset (published by the profile repository, same counts as GitHub's graph) ---------- */
 /** stats.json → widget graph, or null if it isn't one. Counts are shown as published, never recomputed. */
 export function fromStats(json, user) {
   if (json?.version !== 1 || String(json.login).toLowerCase() !== String(user).toLowerCase() || !Array.isArray(json.days)) return null;
@@ -128,7 +128,7 @@ export async function publicGraph(user, { force = false } = {}) {
   if (!force && fresh(hit, GRAPH_TTL)) return hit;
   const published = await publishedGraph(user);
   if (published) return writeCache('graph', user, published);
-  // a failed refresh must not swap all-branch counts for GitHub's smaller-scope ones
+  // a failed refresh keeps the last published counts instead of switching source
   if (hit?.source === 'all-branches') return { ...hit, offline: true };
   let r;
   try { r = await fetch(`https://github.com/users/${encodeURIComponent(user)}/contributions`, { credentials: 'omit', referrerPolicy: 'no-referrer' }); }

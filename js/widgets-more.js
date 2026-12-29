@@ -777,9 +777,9 @@ export const extraWidgets = {
         // Say which data this is: the public page, or counts from your own signed-in account.
         src.hidden = false;
         const all = graph.source === 'all-branches';
-        src.textContent = all ? 'All branches' : signedIn ? 'Signed in' : 'Public';
-        src.title = all ? `Unique commits on every branch, plus pull requests, issues and reviews. GitHub’s own graph shows ${graph.github.toLocaleString()}` : signedIn ? 'Counts from your own GitHub account, including private contributions you chose to count' : 'Public data only: private contributions are not included';
-        $('.gh-sub').title = all ? 'All-branch contributions in the last year' : signedIn ? 'Contributions in the last year' : 'Public contributions in the last year';
+        src.textContent = all ? 'Profile' : signedIn ? 'Signed in' : 'Public';
+        src.title = all ? 'Published by your profile repository: the same counts as GitHub’s own graph, default-branch commits plus pull requests, issues and reviews' : signedIn ? 'Counts from your own GitHub account, including private contributions you chose to count' : 'Public data only: private contributions are not included';
+        $('.gh-sub').title = all ? 'Contributions in the last year' : signedIn ? 'Contributions in the last year' : 'Public contributions in the last year';
         $('.gh-sub').textContent = w.size === '4x2' ? 'contributions' : 'contributions this year';
         upd.textContent = graph.at ? `Updated ${new Date(graph.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${graph.offline ? ' · offline' : ''}` : '';
         if (graph.user) { who = graph.user; paintUser(); }
